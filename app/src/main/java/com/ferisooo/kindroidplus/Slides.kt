@@ -46,6 +46,9 @@ class Slides(
     /** What the page last said: how many selfies it found, or what went wrong (JSON). */
     @Volatile private var lastReport = ""
 
+    /** "video" or "photo" when one is kept as the chat's 📌 wallpaper (instead of the slideshow), else "". */
+    @Volatile private var wallpaperKind = ""
+
     private val source: String by lazy { activity.assets.open("slides.js").bufferedReader().use { it.readText() } }
 
     private fun script(mode: String) = "(function (KP_BRIDGE, KP_MODE) {\n$source\n})('$bridgeName', '$mode');"
@@ -102,6 +105,22 @@ class Slides(
             activity.runOnUiThread { if (!lock.isShowing) ideas.open(context) }
         }
 
+        /** Kindroid's video menu or the ⭐ screen: "on" (set as wallpaper), "off", or "missing" (video not found). */
+        @JavascriptInterface
+        fun wallpaper(what: String) {
+            activity.runOnUiThread {
+                when (what) {
+                    "on" -> {
+                        // Nothing behind the chat shows with the slideshow off.
+                        if (!on) prefs.edit().putBoolean(ON, true).apply()
+                        toast("📌 Set as your chat wallpaper 💕")
+                    }
+                    "off" -> toast("Wallpaper off: back to the slideshow")
+                    "missing" -> toast("Couldn't tell which video this is. Play it, then try again")
+                }
+            }
+        }
+
         @JavascriptInterface
         fun report(json: String) {
             val said = runCatching { JSONObject(json) }.getOrNull() ?: return
@@ -112,6 +131,7 @@ class Slides(
                 return
             }
             lastReport = json.take(1000)
+            wallpaperKind = said.optString("wallpaper")
             if (said.optBoolean("needGallery") && kin.isNotEmpty()) activity.runOnUiThread { gatherFrom(kin) }
         }
     }
@@ -337,13 +357,23 @@ class Slides(
             tile("Boxes", { BUBBLE_CHOICES.first { it.first == bubbles }.third }) { v ->
                 menu(v, BUBBLE_CHOICES.map { it.second to (it.first == bubbles) }) { prefs.edit().putString(BUBBLES, BUBBLE_CHOICES[it].first).apply() }
             },
-            tile("Show", { showLabel() }) { chooseShow() },
+            tile("Show", { if (wallpaperKind.isNotEmpty()) "📌 Wallpaper" else showLabel() }) { v ->
+                if (wallpaperKind.isEmpty()) chooseShow()
+                else menu(v, listOf("Back to the slideshow" to false, "What the slideshow shows…" to false)) {
+                    if (it == 0) onPage("window.__kpUnpin ? window.__kpUnpin() : 'none'") {
+                        wallpaperKind = ""
+                        refreshTiles()
+                        toast("Back to the slideshow")
+                    } else chooseShow()
+                }
+            },
             tile("⭐ Favorites", { if (favoritesOnly) "Only ⭐" else "All" }) { v ->
                 menu(v, listOf(
                     "Show all" to !favoritesOnly,
                     "⭐ Favorites only" to favoritesOnly,
-                    "⭐ Pick favorites…" to false,
+                    "⭐ Pick favorites / 📌 wallpaper…" to false,
                     "⭐ Star the one showing" to false,
+                    "📌 Keep the one showing as wallpaper" to false,
                 )) { which ->
                     when (which) {
                         0, 1 -> prefs.edit().putBoolean(FAVORITES, which == 1).apply()
@@ -359,6 +389,16 @@ class Slides(
                                 "\"off\"" -> "Unstarred"
                                 else -> "Nothing showing yet"
                             })
+                        }
+                        4 -> onPage("window.__kpPinCurrent ? window.__kpPinCurrent() : 'none'") {
+                            val kind = it?.trim('"').orEmpty()
+                            if (kind == "video" || kind == "photo") {
+                                wallpaperKind = kind
+                                refreshTiles()
+                                toast("📌 Kept as your chat wallpaper 💕")
+                            } else {
+                                toast("Nothing showing yet")
+                            }
                         }
                     }
                 }
@@ -501,6 +541,7 @@ class Slides(
         val lines = mutableListOf<String>()
         if (gatherer != null) lines += "🔎 Looking through the selfie gallery… $gatheredSoFar so far"
         if (json != null) {
+            if (wallpaperKind.isNotEmpty()) lines += "📌 A " + (if (wallpaperKind == "video") "video" else "picture") + " is your wallpaper (no slideshow)"
             val fromGallery = json.optString("from") == "gallery"
             val found = listOfNotNull(
                 plural(json.optInt("photos"), "photo")?.let { if (fromGallery) "$it from the gallery" else it },

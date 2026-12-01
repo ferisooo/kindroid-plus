@@ -8,6 +8,9 @@ In a Kin's chat, your Kin's selfie photos, video selfies and your own pictures t
 the chat background. Tap the 🖼 button for the order, the speed (1 second to 5 minutes), what to
 show, ⭐ favorites only, your own pictures, the message boxes (solid to invisible), and the lock.
 
+📌 Video wallpaper: in Kindroid's ⋯ menu on a video selfie, tap "Set as wallpaper" and that video
+plays round and round behind the chat (any selfie or picture can be picked with 📌 on the ⭐ screen).
+
 ✨ AI ideas: add your own AI key (Claude, ChatGPT, Gemini, Grok or DeepSeek), then tap ✨ on
 Kindroid's boxes (scene, personality, key memories…) or 💬 over the message box.
 

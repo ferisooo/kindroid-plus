@@ -325,7 +325,7 @@
 
   /**
    * What the slideshow shows: {kind: "photo" | "video", url, poster (videos' still), key (the
-   * picture's own address, for favorites), at (when it was made)}.
+   * picture's own address, for favorites), at (when it was made), id (its name in Kindroid's list)}.
    */
   function toItems(docs, uid, kind) {
     var fields = kind === 'video' ? READS.VideoSelfies : FIELDS;
@@ -338,9 +338,10 @@
         var url = fullUrl(r[0]);
         if (!url) return null;
         var at = typeof x.timestamp === 'number' && isFinite(x.timestamp) ? x.timestamp : 0;
+        var id = String(d.name || '').split('/').pop();
         return kind === 'video'
-          ? {kind: 'video', key: url, url: url, poster: r[1] ? lighter(fullUrl(r[1])) : '', at: at}
-          : {kind: 'photo', key: url, url: lighter(url), at: at};
+          ? {kind: 'video', key: url, url: url, poster: r[1] ? lighter(fullUrl(r[1])) : '', at: at, id: id}
+          : {kind: 'photo', key: url, url: lighter(url), at: at, id: id};
       });
     })).then(function (items) {
       var seen = {};
@@ -445,15 +446,21 @@
   /** What the slideshow shows now: the chosen kinds, in the chosen order, maybe favorites only. */
   function itemsFor(kin, cfg) {
     var list = lists[kin] || {at: 0};
-    var sig = [kin, list.at, gatheredCache.at, mineCache.gen, favVersion, cfg.order, cfg.photos, cfg.videos, cfg.mine, cfg.favorites].join('|');
+    var sig = [kin, list.at, gatheredCache.at, mineCache.gen, favVersion, wallVersion, cfg.order, cfg.photos, cfg.videos, cfg.mine, cfg.favorites].join('|');
     if (sig === itemsCache.sig) return itemsCache.items;
     var all = everything(kin, cfg), out = [];
+    state.noFavs = false;
+    // 📌 A wallpaper chosen for this Kin: only that one, whatever the other settings say.
+    var wall = pinned(kin, all);
+    if (wall) {
+      itemsCache = {sig: sig, items: [wall]};
+      return itemsCache.items;
+    }
     if (cfg.photos !== false) out = out.concat(all.photos);
     if (cfg.videos !== false) out = out.concat(all.videos);
     if (cfg.mine) out = out.concat(all.mine);
     out.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
     if (cfg.order === 'oldest') out.reverse();
-    state.noFavs = false;
     if (cfg.favorites) {
       var f = favs(kin), only = out.filter(function (it) { return f[it.key]; });
       if (only.length) out = only; else state.noFavs = true;
@@ -472,7 +479,8 @@
     var o = {
       kin: kin, count: itemsFor(kin, cfg).length, photos: all.photos.length, videos: all.videos.length,
       mine: all.mine.length, favorites: Object.keys(favs(kin)).length, noFavs: !!state.noFavs,
-      from: list.photos.length || !list.problem ? 'list' : 'gallery'
+      from: list.photos.length || !list.problem ? 'list' : 'gallery',
+      wallpaper: (pinned(kin, all) || {}).kind || ''
     };
     if (list.problem && list.soon) o.waiting = list.problem;
     else if (list.problem) {
@@ -851,7 +859,7 @@
     title.style.cssText = 'flex:1;font-weight:600;';
     var count = function () {
       var n = Object.keys(starred).length;
-      title.textContent = '⭐ Tap to star · ' + n + ' starred';
+      title.textContent = '⭐ Tap to star · ' + n + ' starred · 📌 wallpaper';
     };
     count();
     var doneButton = document.createElement('button');
@@ -897,8 +905,31 @@
         paintStar();
         count();
       });
+      // 📌 in the corner: this one becomes the wallpaper (tap again to go back to the slideshow).
+      var pin = document.createElement('button');
+      pin.type = 'button';
+      pin.textContent = '📌';
+      pin.setAttribute('aria-label', 'Set as wallpaper');
+      pin.setAttribute('data-key', it.key);
+      pin.style.cssText = 'position:absolute;right:4px;bottom:4px;width:34px;height:34px;padding:0;border-radius:50%;' +
+        'border:1px solid rgba(255,111,165,.7);font-size:16px;line-height:32px;text-align:center;';
+      pin.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (toggleWallpaper(kin, it) === 'on') closeFavorites();
+        else paintPins();
+      });
+      cell.appendChild(pin);
       grid.appendChild(cell);
     });
+    var paintPins = function () {
+      var wall = wallpaper(kin);
+      Array.prototype.forEach.call(grid.querySelectorAll('button[data-key]'), function (b) {
+        var on = !!(wall && wall.key === b.getAttribute('data-key'));
+        b.style.background = on ? '#ff6fa5' : 'rgba(20,12,18,.6)';
+        b.style.opacity = on ? '1' : '.8';
+      });
+    };
+    paintPins();
     o.appendChild(grid);
     // Back (Escape) closes it, like Kindroid's own sheets.
     var esc = function (e) {
@@ -918,6 +949,310 @@
     if (!kin || !state.shown) return 'none';
     return toggleFav(kin, state.shown.key) ? 'on' : 'off';
   };
+
+  // ---- 📌 Wallpaper: one video (or picture) kept behind the chat instead of the slideshow ----
+  // Kindroid only lets a photo be the chat background. Its menu for a video selfie ("Delete
+  // video", "Rerun Video", "Save to device", "Copy prompt"…, owner's screenshot) gets one more
+  // tile, "Set as wallpaper", copied from its own "Save to device" tile so it looks the same.
+  // The chosen one is kept per Kin in localStorage kp-wall:<kin>; a video plays round and round.
+
+  var wallVersion = 0, wallCache = {kin: null, v: -1, item: null};
+
+  function wallpaper(kin) {
+    if (wallCache.kin === kin && wallCache.v === wallVersion) return wallCache.item;
+    var it = null;
+    try { it = JSON.parse(localStorage.getItem('kp-wall:' + kin) || 'null'); } catch (e) {}
+    if (!it || typeof it.url !== 'string' || !/^https:\/\//.test(it.url) || (it.kind !== 'video' && it.kind !== 'photo')) it = null;
+    wallCache = {kin: kin, v: wallVersion, item: it};
+    return it;
+  }
+
+  /** The wallpaper, unless it was one of my pictures that has since been taken out. */
+  function pinned(kin, all) {
+    var it = wallpaper(kin);
+    if (it && it.mine && !all.mine.some(function (m) { return m.key === it.key; })) return null;
+    return it;
+  }
+
+  function setWallpaper(kin, item) {
+    try {
+      if (item) {
+        localStorage.setItem('kp-wall:' + kin, JSON.stringify({kind: item.kind, url: item.url, poster: item.poster || '',
+          key: item.key || item.url, at: item.at || 0, id: item.id || '', mine: !!item.mine}));
+      } else {
+        localStorage.removeItem('kp-wall:' + kin);
+      }
+    } catch (e) {}
+    wallVersion++;
+  }
+
+  /** Sets [item] as the wallpaper, or takes it off if it already is. Tells the app ("on" / "off"). */
+  function toggleWallpaper(kin, item) {
+    var now = wallpaper(kin), off = !!(now && now.key === (item.key || item.url));
+    setWallpaper(kin, off ? null : item);
+    try { bridge.wallpaper(off ? 'off' : 'on'); } catch (e) {}
+    return off ? 'off' : 'on';
+  }
+
+  /** For the app's menu: the one showing becomes the wallpaper. Gives its kind, or "none". */
+  window.__kpPinCurrent = function () {
+    var kin = kinId();
+    if (!kin || !state.shown) return 'none';
+    setWallpaper(kin, state.shown);
+    return state.shown.kind;
+  };
+
+  /** For the app's menu: back to the slideshow. */
+  window.__kpUnpin = function () {
+    var kin = kinId();
+    if (kin) setWallpaper(kin, null);
+    return 'off';
+  };
+
+  function norm(s) {
+    return String(s || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function notOurs(el) {
+    return !el.closest('[data-kp-slides], #kp-favorites');
+  }
+
+  var taps = [], lastPlayed = null;
+
+  /** What was tapped last (the ⋯ that opens a menu is one of them), and the last video that played. */
+  function listenForWallpaper() {
+    document.addEventListener('pointerdown', function (e) {
+      if (!e.target || !e.target.nodeType) return;
+      taps.unshift(e.target);
+      if (taps.length > 6) taps.length = 6;
+    }, true);
+    document.addEventListener('playing', function (e) {
+      var v = e.target;
+      if (v && v.tagName === 'VIDEO' && notOurs(v)) lastPlayed = v;
+    }, true);
+  }
+
+  /** The file's own path on Kindroid's storage, whatever address is around it ('' for none). */
+  function storagePath(u) {
+    u = String(u || '');
+    var m = u.match(/\/_next\/image\?(.*)$/);
+    if (m) {
+      try { u = new URLSearchParams(m[1]).get('url') || u; } catch (e) {}
+    }
+    if (!u || /^(blob|data):/i.test(u)) return '';
+    m = u.match(/^https?:\/\/storage2?\.kindroid\.ai\/(?:cdn-cgi\/image\/[^\/]*\/)?([^?#]+)/i);
+    var p = m ? m[1] : u.split(/[?#]/)[0];
+    try { p = decodeURIComponent(p); } catch (e) {}
+    return p;
+  }
+
+  function videoSrc(v) {
+    var s = v.currentSrc || v.src || '';
+    if (!s) {
+      var src = v.querySelector('source[src]');
+      s = src ? src.src : '';
+    }
+    return s;
+  }
+
+  /** The one video (or picture) around something tapped: looking further out until one turns up. */
+  function mediaNear(start) {
+    var el = start && start.nodeType === 1 ? start : start && start.parentElement;
+    for (var up = 0; el && el !== document.body && up < 10; el = el.parentElement, up++) {
+      var vids = (el.tagName === 'VIDEO' ? [el] : Array.prototype.slice.call(el.querySelectorAll('video'))).filter(notOurs);
+      if (vids.length === 1) return {video: vids[0]};
+      if (vids.length > 1) return null;
+      var imgs = (el.tagName === 'IMG' ? [el] : Array.prototype.slice.call(el.querySelectorAll('img'))).filter(function (i) {
+        return notOurs(i) && bigPicture(i);
+      });
+      if (imgs.length === 1) return {img: imgs[0]};
+      if (imgs.length > 1) return null;
+    }
+    return null;
+  }
+
+  /** The Kin's video that [found] shows (matched by its file or its still), or the video itself. */
+  function videoItem(kin, found) {
+    var videos = (lists[kin] || {videos: []}).videos;
+    var urls = found.video ? [videoSrc(found.video), found.video.getAttribute('poster') ? found.video.poster : ''] : [pictureUrl(found.img)];
+    for (var i = 0; i < urls.length; i++) {
+      var p = storagePath(urls[i]);
+      if (!p) continue;
+      for (var j = 0; j < videos.length; j++) {
+        if (storagePath(videos[j].url) === p || (videos[j].poster && storagePath(videos[j].poster) === p)) return videos[j];
+      }
+    }
+    var src = found.video ? fullUrl(videoSrc(found.video)) : '';
+    if (!src) return null;
+    return {kind: 'video', key: src, url: src, poster: urls[1] ? fullUrl(urls[1]) : '', at: 0};
+  }
+
+  /**
+   * Which video the open menu is for: the one by what was tapped to open it, else the biggest
+   * video on screen, else the last one that played, else one the gallery's address names,
+   * else the Kin's only video.
+   */
+  function menuVideo(kin, tapped) {
+    var tries = tapped.map(mediaNear);
+    var big = null, most = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('video'), function (v) {
+      if (!notOurs(v)) return;
+      var r = v.getBoundingClientRect(), a = r.width * r.height;
+      if (a > most) { most = a; big = v; }
+    });
+    if (big) tries.push({video: big});
+    if (lastPlayed && lastPlayed.isConnected) tries.push({video: lastPlayed});
+    for (var i = 0; i < tries.length; i++) {
+      var it = tries[i] && videoItem(kin, tries[i]);
+      if (it) return it;
+    }
+    var videos = (lists[kin] || {videos: []}).videos, named = [];
+    try { new URLSearchParams(location.search).forEach(function (v) { named.push(v); }); } catch (e) {}
+    for (var j = 0; j < videos.length; j++) if (videos[j].id && named.indexOf(videos[j].id) >= 0) return videos[j];
+    return videos.length === 1 ? videos[0] : null;
+  }
+
+  var MENU_WORDS = /^(save to device|copy prompt|view prompt|rerun video|copy seed|add tags|extend video|share to profile|copy debug logs)$/i;
+
+  /** The biggest element around [el] that holds only the same words: the whole tile. */
+  function tileOf(el) {
+    var words = norm(el.textContent);
+    while (el.parentElement && el.parentElement !== document.body && norm(el.parentElement.textContent) === words) el = el.parentElement;
+    return el;
+  }
+
+  function onScreen(el) {
+    var r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+  }
+
+  /** Kindroid's menu for a video selfie, if it's open: {del: its "Delete video" tile, tiles: the others}. */
+  function videoMenu() {
+    var found;
+    try {
+      found = document.evaluate('//text()[contains(., "elete")]', document.body, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+    } catch (e) {
+      return null;
+    }
+    for (var i = 0; i < found.snapshotLength; i++) {
+      var el = found.snapshotItem(i).parentElement;
+      // The words may come in pieces ("Delete " + "video").
+      for (var up = 0; el && up < 3 && !/^delete video$/i.test(norm(el.textContent)); up++) el = el.parentElement;
+      if (!el || !/^delete video$/i.test(norm(el.textContent))) continue;
+      var del = tileOf(el);
+      if (!onScreen(del)) continue;
+      for (var box = del.parentElement, lvl = 0; box && box !== document.body && lvl < 3; box = box.parentElement, lvl++) {
+        var tiles = Array.prototype.filter.call(box.querySelectorAll('*'), function (x) {
+          return !x.closest('#kp-wall-tile') && MENU_WORDS.test(norm(x.textContent)) && tileOf(x) === x;
+        });
+        if (tiles.length >= 2) return {del: del, tiles: tiles};
+      }
+    }
+    return null;
+  }
+
+  // The "image" picture, drawn like Kindroid's other menu icons (lines in the text colour).
+  var WALL_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>' +
+    '<circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>';
+
+  function setWords(el, words) {
+    var walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), texts = [];
+    while (walk.nextNode()) if (walk.currentNode.data.trim()) texts.push(walk.currentNode);
+    if (!texts.length) el.appendChild(document.createTextNode(words));
+    texts.forEach(function (t, i) { t.data = i ? '' : words; });
+    el.setAttribute('aria-label', words);
+  }
+
+  /** A copy of one of Kindroid's tiles, with our picture and words, that does nothing of Kindroid's. */
+  function copyTile(model) {
+    var el = model.cloneNode(true);
+    el.id = 'kp-wall-tile';
+    [el].concat(Array.prototype.slice.call(el.querySelectorAll('*'))).forEach(function (x) {
+      ['href', 'download', 'target', 'disabled', 'aria-disabled', 'data-disabled', 'aria-describedby', 'aria-controls'].forEach(function (a) {
+        x.removeAttribute(a);
+      });
+      if (x !== el) x.removeAttribute('id');
+    });
+    var icon = el.querySelector('svg, img');
+    if (icon) {
+      var holder = document.createElement('span');
+      holder.innerHTML = WALL_ICON;
+      var svg = holder.firstChild;
+      ['class', 'width', 'height', 'style', 'stroke-width', 'aria-hidden'].forEach(function (a) {
+        var v = icon.getAttribute(a);
+        if (v != null) svg.setAttribute(a, v);
+      });
+      if (!svg.getAttribute('width') && !svg.getAttribute('class')) {
+        svg.setAttribute('width', '24');
+        svg.setAttribute('height', '24');
+      }
+      icon.parentNode.replaceChild(svg, icon);
+      Array.prototype.slice.call(el.querySelectorAll('svg, img')).forEach(function (x) {
+        if (x !== svg && !svg.contains(x) && x.parentNode) x.parentNode.removeChild(x);
+      });
+    }
+    el.style.cursor = 'pointer';
+    el.style.pointerEvents = 'auto';
+    // Kindroid's sheet mustn't take a touch on it as its own (a drag, or a tap outside).
+    ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend'].forEach(function (k) {
+      el.addEventListener(k, function (e) { e.stopPropagation(); }, true);
+    });
+    return el;
+  }
+
+  /** Closes Kindroid's menu with its own "Hide" button (or Escape). */
+  function closeMenu(tile) {
+    for (var el = tile.parentElement, up = 0; el && el !== document.body && up < 8; el = el.parentElement, up++) {
+      var hide = Array.prototype.filter.call(el.querySelectorAll('button, [role="button"]'), function (b) {
+        return /^hide$/i.test(norm(b.textContent)) && b.getBoundingClientRect().width > 0;
+      })[0];
+      if (hide) {
+        hide.click();
+        return;
+      }
+    }
+    document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true}));
+  }
+
+  var wallTile = null;  // {del: the menu's "Delete video" tile, el: our tile, taps: what was tapped before it opened}
+
+  /** Puts "Set as wallpaper" in Kindroid's menu for a video selfie while it's open. */
+  function wallpaperTile(kin) {
+    var menu = kin ? videoMenu() : null;
+    if (!menu) {
+      if (wallTile && wallTile.el.parentNode) wallTile.el.parentNode.removeChild(wallTile.el);
+      wallTile = null;
+      return;
+    }
+    if (wallTile && wallTile.del === menu.del && wallTile.el.isConnected) return;
+    if (wallTile && wallTile.el.parentNode) wallTile.el.parentNode.removeChild(wallTile.el);
+    var pick = function (re) { return menu.tiles.filter(function (t) { return re.test(norm(t.textContent)); })[0]; };
+    var model = pick(/^save to device$/i) || pick(/^copy prompt$/i) || pick(/^view prompt$/i) || menu.tiles[0];
+    // Right after the last tile, so it takes the next free spot in the grid.
+    var last = menu.tiles.concat(menu.del).sort(function (a, b) {
+      return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+    }).pop();
+    var el = copyTile(model);
+    // The menu opened just now: what was tapped before it says which video it's for (kept if
+    // Kindroid only drew the open menu again).
+    var tile = {del: menu.del, el: el, taps: wallTile ? wallTile.taps : taps.slice()};
+    var item = menuVideo(kin, tile.taps), now = wallpaper(kin);
+    setWords(el, item && now && now.key === item.key ? 'Remove wallpaper' : 'Set as wallpaper');
+    el.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      var k = kinId(), it = k ? menuVideo(k, tile.taps) : null;
+      if (!it) {
+        try { bridge.wallpaper('missing'); } catch (err) {}
+        return;
+      }
+      toggleWallpaper(k, it);
+      closeMenu(el);
+    }, true);
+    last.parentNode.insertBefore(el, last.nextSibling);
+    wallTile = tile;
+  }
 
   // ---- See-through message boxes ----
   // Kindroid's bubbles are always solid (its "Immersive" preset only brightens the background
@@ -1423,6 +1758,7 @@
     shortVoiceBars();
     barsTick(cfg);
     showIdeasButtons();
+    wallpaperTile(kinId());
     tellSheet();
     if (key !== state.cfg) {
       state.cfg = key;
@@ -1456,6 +1792,8 @@
     matchKindroid(cfg);
     darkenForMenu(state.peeked);
     if (state.peeked) return;  // no new pictures while the menu covers them
+    // Just the one (a 📌 wallpaper, or a single picture): it stays, and a video keeps looping.
+    if (items.length === 1 && state.shown && state.shown.key === items[0].key) return;
     if (!state.busy && Date.now() >= state.nextAt) {
       var item = nextItem(items, cfg);
       if (item) show(item, cfg, kin);
@@ -1467,6 +1805,7 @@
     gatherAll();
     return;
   }
+  listenForWallpaper();
   setInterval(tick, TICK_MS);
   tick();
 })();

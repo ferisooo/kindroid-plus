@@ -152,6 +152,31 @@ files/mine/<uuid>.jpg (≤ 2048 px, turned upright), served to the page by
 `shouldInterceptRequest` at https://kindroid.ai/__kindroidplus/mine/<name>,
 listed through `bridge.myPictures()` (re-read when `mineGen` changes).
 
+## 📌 Wallpaper: one video (or picture) instead of the slideshow (build 19)
+
+The owner asked to set a generated video as the chat background (Kindroid only allows
+photos; its video menu has no such choice, owner's screenshot Dec 2026). Kindroid's menu for
+a video selfie (a sheet of tiles: Delete video, Copy debug logs, Add Tags, Extend Video, Rerun
+Video, View prompt, Share to profile, Copy seed, Save to device, Copy prompt, then "Hide") gets
+one more tile: `wallpaperTile` finds it by its words (XPath for text nodes with "elete", then
+"Delete video" and at least 2 other menu words close by), copies Kindroid's own "Save to device"
+tile (link, ids and disabled taken off, the icon swapped for lucide's "image" with the same
+class and size, words "Set as wallpaper" / "Remove wallpaper") and puts it right after the last
+tile. Its touches stop there (the sheet never sees them). Which video: what was tapped just before
+the menu opened (`taps`, kept when the menu first shows), looking outward from it for one video
+or one big picture (`mediaNear`), matched to the Kin's video list by storage path (the file or
+its still, `storagePath` unwraps `/_next/image` and `cdn-cgi/image`); else the biggest video on
+screen, the last one that played, an id in the gallery's address, or the Kin's only video; a
+video not in the list is used by its own https address. Then Kindroid's "Hide" is clicked.
+Kept per Kin in localStorage `kp-wall:<kin>` ({kind, url, poster, key, id, mine}); `itemsFor`
+then gives just that one (whatever Show / Favorites say) and a single item is never shown
+again, so a video loops on. The app is told (`bridge.wallpaper("on" | "off" | "missing")`):
+"on" turns the slideshow switch on. Also: 📌 on every item of the ⭐ screen (sets it and closes),
+"📌 Keep the one showing as wallpaper" in the ⭐ Favorites tile (`__kpPinCurrent`), and the Show
+tile reads "📌 Wallpaper" with "Back to the slideshow" (`__kpUnpin`). Tested in headless
+Chromium on a pretend menu (pieces of words, a thumbnail's ⋯, `/_next/image` stills), not
+against the real site.
+
 ## 🔒 App lock (`Lock.kt`)
 
 PIN (4-12 numbers; a saved one opens as soon as its length is typed), pattern
