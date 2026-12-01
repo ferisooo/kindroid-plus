@@ -66,13 +66,14 @@ class Slides(
     private val showVideos get() = prefs.getBoolean(VIDEOS, true)
     private val showMine get() = prefs.getBoolean(MINE, true)
     private val favoritesOnly get() = prefs.getBoolean(FAVORITES, false)
+    private val smooth get() = prefs.getBoolean(SMOOTH, true)
 
     private inner class Bridge {
         @JavascriptInterface
         fun settings(): String = JSONObject()
             .put("on", on).put("order", order).put("seconds", seconds).put("bubbles", bubbles)
             .put("photos", showPhotos).put("videos", showVideos).put("mine", showMine).put("mineGen", myPictures.gen)
-            .put("favorites", favoritesOnly)
+            .put("favorites", favoritesOnly).put("smooth", smooth)
             .put("barsSlim", barsSlim).put("barsClear", barsClear).put("barsHide", barsHide)
             .toString()
 
@@ -347,6 +348,13 @@ class Slides(
             setPadding(dp(4), 0, dp(4), dp(8))
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(ON, checked).apply() }
         })
+        box.addView(Switch(activity).apply {
+            text = "Smooth video motion (60 fps)"
+            textSize = 15f
+            isChecked = smooth
+            setPadding(dp(4), 0, dp(4), dp(8))
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(SMOOTH, checked).apply() }
+        })
         val tiles = listOf(
             tile("Order", { ORDERS.first { it.first == order }.third }) { v ->
                 menu(v, ORDERS.map { it.second to (it.first == order) }) { prefs.edit().putString(ORDER, ORDERS[it].first).apply() }
@@ -542,6 +550,9 @@ class Slides(
         if (gatherer != null) lines += "🔎 Looking through the selfie gallery… $gatheredSoFar so far"
         if (json != null) {
             if (wallpaperKind.isNotEmpty()) lines += "📌 A " + (if (wallpaperKind == "video") "video" else "picture") + " is your wallpaper (no slideshow)"
+            json.optInt("fps").takeIf { it > 0 }?.let { fps ->
+                lines += "🎬 This video: $fps frames a second" + if (smooth && fps < 45) ", smoothed to 60 ✨" else ""
+            }
             val fromGallery = json.optString("from") == "gallery"
             val found = listOfNotNull(
                 plural(json.optInt("photos"), "photo")?.let { if (fromGallery) "$it from the gallery" else it },
@@ -589,6 +600,7 @@ class Slides(
         private const val VIDEOS = "videos"
         private const val MINE = "mine"
         private const val FAVORITES = "favorites"
+        private const val SMOOTH = "smooth"
         private const val BARS_SLIM = "bars_slim"
         private const val BARS_CLEAR = "bars_clear"
         private const val BARS_HIDE = "bars_hide"

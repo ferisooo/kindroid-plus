@@ -480,7 +480,8 @@
       kin: kin, count: itemsFor(kin, cfg).length, photos: all.photos.length, videos: all.videos.length,
       mine: all.mine.length, favorites: Object.keys(favs(kin)).length, noFavs: !!state.noFavs,
       from: list.photos.length || !list.problem ? 'list' : 'gallery',
-      wallpaper: (pinned(kin, all) || {}).kind || ''
+      wallpaper: (pinned(kin, all) || {}).kind || '',
+      fps: state.shown && state.shown.kind === 'video' ? state.fps || 0 : 0
     };
     if (list.problem && list.soon) o.waiting = list.problem;
     else if (list.problem) {
@@ -707,10 +708,15 @@
     var cs = theirs ? getComputedStyle(theirs) : null;
     box.style.opacity = '1';
     box.style.filter = '';
-    dim.style.opacity = cs ? cs.opacity : '1';
+    var opacity = cs ? Number(cs.opacity) : 1;
+    if (!isFinite(opacity)) opacity = 1;
     var filter = cs && cs.filter && cs.filter !== 'none' ? cs.filter : '';
+    // A playing video under a blur makes the phone skip frames: videos go without the blur.
+    if (state.shown && state.shown.kind === 'video') filter = filter.replace(/blur\([^)]*\)/g, '').trim();
     // Invisible message boxes: the picture a little darker, so the white words stand out.
-    if (cfg && cfg.bubbles === 'none') filter = (filter + ' brightness(0.8)').trim();
+    // Over black, a little less see-through is the same as darker, and costs nothing.
+    if (cfg && cfg.bubbles === 'none') opacity *= 0.8;
+    dim.style.opacity = String(opacity);
     dim.style.filter = filter;
   }
 
@@ -758,7 +764,111 @@
 
   /** Stops and takes out a layer's video, if it has one. */
   function clearLayer(layer) {
+    detachSmooth(layer);
     Array.prototype.slice.call(layer.querySelectorAll('video')).forEach(dispose);
+  }
+
+  // ---- Smooth motion ----
+  // Kindroid's videos have fewer frames a second than the screen shows. With "Smooth video
+  // motion" on, each new frame fades into the next over the time between them, drawn on two
+  // canvases over the video, so movement looks smooth at the screen's 60 a second (one frame
+  // behind, which a looping wallpaper never shows). The video's real frame rate is measured and
+  // told to the app. Videos with 45 or more frames a second are left as they are.
+  var smoothOn = true;
+
+  function attachSmooth(layer, video) {
+    detachSmooth(layer);
+    if (typeof video.requestVideoFrameCallback !== 'function') return;
+    var s = {video: video, canvases: [], anims: [null, null], cur: -1, gaps: [], lastMedia: -1, lastCount: 0, frame: 0, fps: 0, stopped: false};
+    for (var i = 0; i < 2; i++) {
+      var c = document.createElement('canvas');
+      c.setAttribute('data-kp-smooth', '1');
+      c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%;opacity:0;';
+      layer.appendChild(c);
+      s.canvases.push(c);
+    }
+    layer.__kpSmooth = s;
+    var onFrame = function (now, meta) {
+      if (s.stopped) return;
+      measureFrames(s, meta);
+      if (smoothOn && s.fps && s.fps < 45) blendIn(s); else restSmooth(s);
+      video.requestVideoFrameCallback(onFrame);
+    };
+    video.requestVideoFrameCallback(onFrame);
+  }
+
+  function detachSmooth(layer) {
+    var s = layer.__kpSmooth;
+    if (!s) return;
+    s.stopped = true;
+    s.canvases.forEach(function (c) { if (c.parentNode) c.parentNode.removeChild(c); });
+    layer.__kpSmooth = null;
+  }
+
+  /** The time between the video's own frames (the middle of the last few), and so its frame rate. */
+  function measureFrames(s, meta) {
+    var m = meta && typeof meta.mediaTime === 'number' ? meta.mediaTime : -1, n = meta ? meta.presentedFrames || 0 : 0;
+    if (s.lastMedia >= 0 && m > s.lastMedia && n > s.lastCount) {
+      var d = (m - s.lastMedia) / (n - s.lastCount);
+      if (d > 0.004 && d < 0.5) {
+        s.gaps.push(d);
+        if (s.gaps.length > 15) s.gaps.shift();
+      }
+    }
+    s.lastMedia = m;
+    s.lastCount = n;
+    if (s.gaps.length < 5) return;
+    var sorted = s.gaps.slice().sort(function (a, b) { return a - b; });
+    s.frame = sorted[sorted.length >> 1] * 1000 / (s.video.playbackRate || 1);
+    var fps = Math.round(1000 / s.frame);
+    if (fps !== s.fps) {
+      s.fps = fps;
+      if (state.shown && state.shown.kind === 'video' && state.shown.url === s.video.getAttribute('src')) {
+        state.fps = fps;
+        if (state.kin) tell(state.kin, config());
+      }
+    }
+  }
+
+  /** The new frame goes on the spare canvas and fades in over the last one. */
+  function blendIn(s) {
+    var v = s.video, w = v.videoWidth, h = v.videoHeight;
+    if (!w || !h) return;
+    var next = s.cur === 0 ? 1 : 0, c = s.canvases[next];
+    if (c.width !== w || c.height !== h) {
+      c.width = w;
+      c.height = h;
+    }
+    try {
+      c.getContext('2d').drawImage(v, 0, 0, w, h);
+    } catch (e) {
+      restSmooth(s);
+      return;
+    }
+    if (s.cur >= 0) {
+      var old = s.canvases[s.cur];
+      if (s.anims[s.cur]) s.anims[s.cur].cancel();
+      s.anims[s.cur] = null;
+      old.style.opacity = '1';
+      old.style.zIndex = '1';
+    }
+    if (s.anims[next]) s.anims[next].cancel();
+    c.style.zIndex = '2';
+    c.style.opacity = '1';
+    // Runs on the screen's own clock, so a busy page doesn't make it stutter.
+    s.anims[next] = c.animate ? c.animate([{opacity: 0}, {opacity: 1}], {duration: Math.max(16, s.frame), easing: 'linear'}) : null;
+    s.cur = next;
+  }
+
+  /** Smoothing off (or not needed): the canvases hide and the video shows as it is. */
+  function restSmooth(s) {
+    if (s.cur < 0) return;
+    s.canvases.forEach(function (c, i) {
+      if (s.anims[i]) s.anims[i].cancel();
+      s.anims[i] = null;
+      c.style.opacity = '0';
+    });
+    s.cur = -1;
   }
 
   function paint(layer, item, video) {
@@ -767,6 +877,7 @@
       layer.style.backgroundImage = item.poster ? css(item.poster) : '';
       if (video) {
         layer.appendChild(video);
+        attachSmooth(layer, video);
         var p = video.play();
         if (p && p.catch) p.catch(function () {});
       }
@@ -807,6 +918,10 @@
         }
       }, fade);
       state.shown = item;
+      if (item.kind !== 'video' && state.fps) {
+        state.fps = 0;
+        tell(kin, cfg);
+      }
       // A video plays all the way through at least once (up to a minute), even on fast slideshows.
       var length = video && isFinite(video.duration) ? video.duration * 1000 : 0;
       state.nextAt = Date.now() + Math.max(slideMs(cfg), Math.min(60000, length));
@@ -1754,6 +1869,7 @@
   function tick() {
     if (document.visibilityState === 'hidden') return;
     var cfg = config(), key = JSON.stringify(cfg);
+    smoothOn = cfg.smooth !== false;
     styleBubbles(cfg.bubbles);
     shortVoiceBars();
     barsTick(cfg);

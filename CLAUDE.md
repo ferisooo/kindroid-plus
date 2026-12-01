@@ -115,8 +115,8 @@ history.back) instead of leaving the chat. WebView debugging is turned off.
 **See-through message boxes** (drop-down "Boxes": Solid / See-through 55%
 (default) / Very see-through 25% / Invisible (no colour, edge or shadow; the
 words get a 1-2 px black outline all round, a big dark glow hugging them and
-weight 600, and the slideshow picture is a little darker (`brightness(0.8)` on
-`dim`, on top of Kindroid's own blur), since white words were hard to read on
+weight 600, and the slideshow picture is a little darker (`dim`'s opacity × 0.8
+over the black box, the same as `brightness(0.8)` without a filter), since white words were hard to read on
 bright skin (owner, builds 16 and 17); a dark radial "cloud" behind the box was
 tried and looked like a smudge). With any see-through choice (not Solid) the
 owner's own words are mint green (#7dff9b) and the Kin's soft pink (#ff8fc8),
@@ -176,6 +176,20 @@ again, so a video loops on. The app is told (`bridge.wallpaper("on" | "off" | "m
 tile reads "📌 Wallpaper" with "Back to the slideshow" (`__kpUnpin`). Tested in headless
 Chromium on a pretend menu (pieces of words, a thumbnail's ⋯, `/_next/image` stills), not
 against the real site.
+
+## 🎬 Smooth video motion (build 24, switch under the slideshow one, on by default)
+
+The owner asked for videos at 60 fps. A `<video>` only shows the file's own frames, so
+`attachSmooth` blends them: two canvases over the video in its layer (object-fit cover, like
+the video); on each new frame (`requestVideoFrameCallback`) it's drawn on the spare canvas,
+which goes on top and fades in (Web Animations, linear, over the time between frames, so it runs
+on the compositor), while the other one is set fully showing underneath. Output is one frame
+behind. The frame rate comes from `mediaTime` / `presentedFrames` steps (middle of the last 15)
+and goes to the app (`fps` in the report: "🎬 This video: N frames a second, smoothed to 60 ✨").
+Off, not supported, or 45+ fps: the canvases hide and the plain video shows. Videos also drop
+the `blur()` copied from Kindroid's background (other filters stay): blurring a playing video
+can make the phone skip frames. Taken out with the video (`clearLayer` → `detachSmooth`).
+Tested in headless Chromium with a 15 fps webm (15 measured, 67 ms fades, canvases take turns).
 
 ## 🔒 App lock (`Lock.kt`)
 
