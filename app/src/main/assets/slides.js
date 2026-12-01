@@ -639,6 +639,7 @@
   }
 
   function drop() {
+    layers.forEach(clearLayer);  // videos stop and their loops end
     if (box && box.parentNode) box.parentNode.removeChild(box);
     box = null;
     dim = null;
@@ -689,9 +690,12 @@
     else if (!state.shown) box.style.backgroundColor = '';
     dim.style.visibility = peek ? 'hidden' : '';
     layers.forEach(function (l) {
-      Array.prototype.forEach.call(l.querySelectorAll('video'), function (v) {
-        if (peek) v.pause();
-        else if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+      var lp = l.__kpLoop;
+      if (!lp || lp.paused === peek) return;
+      lp.paused = peek;
+      lp.players.forEach(function (pl, i) {
+        if (peek) pl.video.pause();
+        else if (i === lp.cur || lp.fading) playQuietly(pl.video);
       });
     });
   }
@@ -741,7 +745,7 @@
     return items[state.pos];
   }
 
-  /** A muted video that plays round and round, filling the screen like the pictures do. */
+  /** A muted video filling the screen like the pictures do (round and round: see [startLoop]). */
   function makeVideo(url) {
     var v = document.createElement('video');
     v.muted = true;
@@ -764,8 +768,91 @@
 
   /** Stops and takes out a layer's video, if it has one. */
   function clearLayer(layer) {
-    detachSmooth(layer);
+    stopLoop(layer);
     Array.prototype.slice.call(layer.querySelectorAll('video')).forEach(dispose);
+  }
+
+  function playQuietly(v) {
+    var p = v.play();
+    if (p && p.catch) p.catch(function () {});
+  }
+
+  // ---- Round and round without a jump ----
+  // A video's last frame rarely matches its first, so a plain loop jumps back (owner, build 24).
+  // Instead a second copy waits at the start; just before the end it starts playing on top and
+  // fades in, then the first one goes back to the start and waits. Each copy has its own
+  // smoothing canvases.
+  var LOOP_FADE_MS = 900;
+
+  function startLoop(layer, video) {
+    stopLoop(layer);
+    var lp = {players: [], cur: 0, fading: false, paused: false, stopped: false, timer: 0};
+    layer.__kpLoop = lp;
+    lp.players.push(loopPlayer(layer, video));
+    var twin = makeVideo(video.getAttribute('src'));
+    twin.autoplay = false;
+    twin.removeAttribute('autoplay');
+    var spare = loopPlayer(layer, twin);
+    spare.wrap.style.opacity = '0';
+    lp.players.push(spare);
+    lp.timer = setInterval(function () { loopCheck(lp); }, 50);
+    playQuietly(video);
+  }
+
+  function loopPlayer(layer, video) {
+    var wrap = document.createElement('div');
+    wrap.setAttribute('data-kp-player', '1');
+    wrap.style.cssText = 'position:absolute;inset:0;';
+    video.loop = false;
+    wrap.appendChild(video);
+    layer.appendChild(wrap);
+    attachSmooth(wrap, video);
+    return {wrap: wrap, video: video};
+  }
+
+  function stopLoop(layer) {
+    var lp = layer.__kpLoop;
+    if (!lp) return;
+    lp.stopped = true;
+    clearInterval(lp.timer);
+    lp.players.forEach(function (pl) {
+      detachSmooth(pl.wrap);
+      dispose(pl.video);
+      if (pl.wrap.parentNode) pl.wrap.parentNode.removeChild(pl.wrap);
+    });
+    layer.__kpLoop = null;
+  }
+
+  /** Near the end (or at it): time for the copy waiting at the start. */
+  function loopCheck(lp) {
+    if (lp.stopped || lp.paused || lp.fading) return;
+    var a = lp.players[lp.cur].video, d = a.duration;
+    if (a.ended) return crossLoop(lp, 300);
+    if (!isFinite(d) || d <= 0 || a.paused) return;
+    var fade = Math.min(LOOP_FADE_MS, d * 250);
+    if ((d - a.currentTime) * 1000 <= fade) crossLoop(lp, fade);
+  }
+
+  function crossLoop(lp, fade) {
+    lp.fading = true;
+    var from = lp.players[lp.cur], to = lp.players[1 - lp.cur];
+    try { if (to.video.currentTime > 0.05) to.video.currentTime = 0; } catch (e) {}
+    playQuietly(to.video);
+    from.wrap.style.zIndex = '1';
+    to.wrap.style.zIndex = '2';
+    to.wrap.style.opacity = '1';
+    var done = function () {
+      if (lp.stopped) return;
+      from.video.pause();
+      from.wrap.style.opacity = '0';
+      try { from.video.currentTime = 0; } catch (e) {}
+      lp.cur = 1 - lp.cur;
+      lp.fading = false;
+      if (lp.paused) to.video.pause();
+    };
+    var anim = to.wrap.animate ? to.wrap.animate([{opacity: 0}, {opacity: 1}], {duration: fade, easing: 'ease-in-out'}) : null;
+    if (anim) anim.onfinish = done;
+    else setTimeout(done, fade);
   }
 
   // ---- Smooth motion ----
@@ -774,12 +861,14 @@
   // canvases over the video, so movement looks smooth at the screen's 60 a second (one frame
   // behind, which a looping wallpaper never shows). The video's real frame rate is measured and
   // told to the app. Videos with 45 or more frames a second are left as they are.
-  var smoothOn = true;
+  var smoothOn = true, knownFps = {};
 
   function attachSmooth(layer, video) {
     detachSmooth(layer);
     if (typeof video.requestVideoFrameCallback !== 'function') return;
-    var s = {video: video, canvases: [], anims: [null, null], cur: -1, gaps: [], lastMedia: -1, lastCount: 0, frame: 0, fps: 0, stopped: false};
+    var known = knownFps[video.getAttribute('src')] || 0;
+    var s = {video: video, canvases: [], anims: [null, null], cur: -1, gaps: [], lastMedia: -1, lastCount: 0,
+      frame: known ? 1000 / known : 0, fps: known, stopped: false};
     for (var i = 0; i < 2; i++) {
       var c = document.createElement('canvas');
       c.setAttribute('data-kp-smooth', '1');
@@ -820,13 +909,12 @@
     if (s.gaps.length < 5) return;
     var sorted = s.gaps.slice().sort(function (a, b) { return a - b; });
     s.frame = sorted[sorted.length >> 1] * 1000 / (s.video.playbackRate || 1);
-    var fps = Math.round(1000 / s.frame);
-    if (fps !== s.fps) {
-      s.fps = fps;
-      if (state.shown && state.shown.kind === 'video' && state.shown.url === s.video.getAttribute('src')) {
-        state.fps = fps;
-        if (state.kin) tell(state.kin, config());
-      }
+    var fps = Math.round(1000 / s.frame), src = s.video.getAttribute('src');
+    s.fps = fps;
+    knownFps[src] = fps;
+    if (state.shown && state.shown.kind === 'video' && state.shown.url === src && state.fps !== fps) {
+      state.fps = fps;
+      if (state.kin) tell(state.kin, config());
     }
   }
 
@@ -875,12 +963,7 @@
     clearLayer(layer);
     if (item.kind === 'video') {
       layer.style.backgroundImage = item.poster ? css(item.poster) : '';
-      if (video) {
-        layer.appendChild(video);
-        attachSmooth(layer, video);
-        var p = video.play();
-        if (p && p.catch) p.catch(function () {});
-      }
+      if (video) startLoop(layer, video);
     } else {
       layer.style.backgroundImage = css(item.url);
     }

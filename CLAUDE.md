@@ -177,7 +177,7 @@ tile reads "📌 Wallpaper" with "Back to the slideshow" (`__kpUnpin`). Tested i
 Chromium on a pretend menu (pieces of words, a thumbnail's ⋯, `/_next/image` stills), not
 against the real site.
 
-## 🎬 Smooth video motion (build 24, switch under the slideshow one, on by default)
+## 🎬 Smooth video motion (builds 24-25, switch under the slideshow one, on by default)
 
 The owner asked for videos at 60 fps. A `<video>` only shows the file's own frames, so
 `attachSmooth` blends them: two canvases over the video in its layer (object-fit cover, like
@@ -190,6 +190,15 @@ Off, not supported, or 45+ fps: the canvases hide and the plain video shows. Vid
 the `blur()` copied from Kindroid's background (other filters stay): blurring a playing video
 can make the phone skip frames. Taken out with the video (`clearLayer` → `detachSmooth`).
 Tested in headless Chromium with a 15 fps webm (15 measured, 67 ms fades, canvases take turns).
+
+**Smooth loop** (build 25: the owner saw a jump when the video started again): no plain `loop`.
+`startLoop` puts two copies of the video in the layer (`[data-kp-player]` wraps, each with its
+own smoothing canvases; the frame rate carries over in `knownFps`). The spare waits paused and
+hidden at the start; when the playing one has `min(900 ms, a quarter of its length)` left
+(`loopCheck` every 50 ms; at its end at the latest) the spare plays on top and fades in
+(ease-in-out), then the old one pauses, hides and goes back to the start. The Kin's menu pauses
+both (`lp.paused`), and only the right one plays after. `drop()` now stops the layers' videos.
+Tested: a 2 s, 15 fps webm went round 3 times in 4.5 s with 500 ms fades.
 
 ## 🔒 App lock (`Lock.kt`)
 
