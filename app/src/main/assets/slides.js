@@ -1491,6 +1491,12 @@
         '{text-shadow:0 0 2px rgba(0,0,0,.95),0 1px 4px rgba(0,0,0,.9);}' +
         BAR + ' textarea::placeholder{color:rgba(255,255,255,.8) !important;}' +
         HEAD + ' [class*="_icon-button"],' + BAR + ' [class*="_base"]{background:rgba(0,0,0,.35) !important;}';
+      // Whatever else paints the bars dark, found by its look (see [clearBars]).
+      var none = '{background:transparent !important;background-image:none !important;backdrop-filter:none !important;' +
+        '-webkit-backdrop-filter:none !important;box-shadow:none !important;border-color:transparent !important;}';
+      css += '[data-kp-clear]' + none + '[data-kp-clear~="b"]::before' + none + '[data-kp-clear~="a"]::after' + none +
+        '[data-kp-clear] textarea,[data-kp-clear] textarea::placeholder{text-shadow:0 0 2px rgba(0,0,0,.95),0 1px 4px rgba(0,0,0,.9);}' +
+        '[data-kp-clear] textarea::placeholder{color:rgba(255,255,255,.8) !important;}';
     }
     css += 'html.kp-bars-away [class*="_header-overlay"]{translate:0 -110%;opacity:0;pointer-events:none;transition:translate .25s ease,opacity .25s ease;}' +
       'html.kp-bars-away [class*="_input-overlay"]{translate:0 110%;opacity:0;pointer-events:none;transition:translate .25s ease,opacity .25s ease;}' +
@@ -1566,8 +1572,89 @@
     showBars();
   };
 
+  // ---- See-through bars by their look ----
+  // Kindroid renames its parts now and then (owner, Dec 2026: "Clear" on, but both bars still
+  // dark). So the bars are found from what's in them: the top one holds the header (Kin's name,
+  // call and ⋯ buttons), the bottom one the Message box. Going out from those while it's still
+  // only a bar (short, no messages, not the other bar), anything wide in there that paints a
+  // colour, a gradient, a blur or a shadow (itself or its ::before / ::after) is marked
+  // data-kp-clear, and the kp-bars style makes it see-through. Small things (round buttons,
+  // "Chatting as") keep their look.
+  var clearScan = 0;
+
+  function barRoot(seed, other) {
+    var root = null;
+    for (var el = seed; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      var r = el.getBoundingClientRect();
+      if (r.height > innerHeight * 0.45) break;
+      if ((other && el.contains(other)) || el.querySelector('[class*="_bubble"], [class*="_backdrop"], [data-kp-slides]')) break;
+      root = el;
+    }
+    return root;
+  }
+
+  function paints(cs) {
+    if (!cs) return false;
+    var bg = cs.backgroundColor || '', m = bg.match(/rgba?\(([^)]+)\)/), alpha = 1;
+    if (m) {
+      var parts = m[1].split(/[ ,\/]+/).filter(Boolean);
+      alpha = parts.length > 3 ? parseFloat(parts[3]) : 1;
+    }
+    var colour = bg && bg !== 'transparent' && (!m || alpha > 0.04);
+    var blur = (cs.backdropFilter && cs.backdropFilter !== 'none') || (cs.webkitBackdropFilter && cs.webkitBackdropFilter !== 'none');
+    return !!(colour || (cs.backgroundImage && cs.backgroundImage !== 'none') || blur || (cs.boxShadow && cs.boxShadow !== 'none'));
+  }
+
+  /** The chat's header: a wide <header> at the top of the screen. */
+  function topHeader() {
+    var all = document.querySelectorAll('header');
+    for (var i = 0; i < all.length; i++) {
+      var r = all[i].getBoundingClientRect();
+      if (r.width >= innerWidth * 0.6 && r.top < innerHeight * 0.25 && r.height > 0) return all[i];
+    }
+    return null;
+  }
+
+  function clearBars(on) {
+    if (!on) {
+      if (clearScan) {
+        clearScan = 0;
+        Array.prototype.forEach.call(document.querySelectorAll('[data-kp-clear]'), function (el) { el.removeAttribute('data-kp-clear'); });
+      }
+      return;
+    }
+    if (Date.now() - clearScan < 1000) return;  // once a second is plenty
+    clearScan = Date.now();
+    var message = document.querySelector('textarea[aria-label="Message"]');
+    var header = document.querySelector('[class*="_header-overlay"] header') || topHeader();
+    var roots = [barRoot(header, message), barRoot(message, header)];
+    Array.prototype.forEach.call(document.querySelectorAll('[class*="_header-overlay"], [class*="_input-overlay"]'), function (o) {
+      if (roots.indexOf(o) < 0 && o.getBoundingClientRect().height <= innerHeight * 0.45) roots.push(o);
+    });
+    var wide = innerWidth * 0.6;
+    roots.forEach(function (root) {
+      if (!root) return;
+      [root].concat(Array.prototype.slice.call(root.querySelectorAll('div, header, footer, section, nav, form, textarea'))).forEach(function (el) {
+        var r = el.getBoundingClientRect();
+        if (r.width < wide || r.height < 20) return;
+        var flags = [];
+        if (paints(getComputedStyle(el))) flags.push('x');
+        var before = getComputedStyle(el, '::before'), after = getComputedStyle(el, '::after');
+        if (before.content && before.content !== 'none' && paints(before)) flags.push('b');
+        if (after.content && after.content !== 'none' && paints(after)) flags.push('a');
+        // Already marked: the style took its colour away, so keep what it had.
+        var had = el.getAttribute('data-kp-clear');
+        if (had) {
+          had.split(' ').forEach(function (f) { if (flags.indexOf(f) < 0) flags.push(f); });
+        }
+        if (flags.length && flags.join(' ') !== had) el.setAttribute('data-kp-clear', flags.join(' '));
+      });
+    });
+  }
+
   function barsTick(cfg) {
     styleBars(cfg);
+    clearBars(!!cfg.barsClear && /^\/v2\/chat\//.test(location.pathname));
     if (!cfg.barsHide || !/^\/v2\/chat\//.test(location.pathname)) {
       setAway(false);
       return;

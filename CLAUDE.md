@@ -260,6 +260,15 @@ itself (a ResizeObserver on the composer). `<style id="kp-bars">`: Slim (less
 padding, 36 px buttons and avatar), Clear (no glass or blur, words and icons
 with a shadow, buttons a faint dark disc), and `html.kp-bars-away` slides both
 off with the separate CSS `translate` (adds to Kindroid's own keyboard lift).
+Clear by look (build 27; the owner's screenshot showed both bars still dark with Clear on, so
+Kindroid's parts had probably changed: the header is now a rounded card with a grab handle, the
+bottom a rounded card): `clearBars` finds the bars from what's in them (the header overlay's
+`<header>` or a wide `<header>` near the top; the Message box), goes out while it's still only a
+bar (`barRoot`: under 45% of the screen high, no bubbles / backdrop / the other bar), adds both
+overlays, and marks anything at least 60% of the screen wide and 20 px high that paints a
+colour, gradient, backdrop blur or shadow, itself or its ::before / ::after
+(`data-kp-clear="x b a"`); the kp-bars style makes those see-through. Small things (round
+buttons, grab handle, "Chatting as") keep their look. Once a second; Clear off takes the marks off.
 `barsTick`: away after 4 s without a touch; never while typing (focus or text
 in the Message box, `kb-open`, composer data-attributes), recording, a reply
 coming (button labels), attachments, a sheet or the Kin's menu; a new message
