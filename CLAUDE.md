@@ -177,7 +177,7 @@ tile reads "📌 Wallpaper" with "Back to the slideshow" (`__kpUnpin`). Tested i
 Chromium on a pretend menu (pieces of words, a thumbnail's ⋯, `/_next/image` stills), not
 against the real site.
 
-## 🎬 Smooth video motion (builds 24-25, switch under the slideshow one, on by default)
+## 🎬 Smooth video motion (builds 24-26, switch under the slideshow one, on by default)
 
 The owner asked for videos at 60 fps. A `<video>` only shows the file's own frames, so
 `attachSmooth` blends them: two canvases over the video in its layer (object-fit cover, like
@@ -191,14 +191,14 @@ the `blur()` copied from Kindroid's background (other filters stay): blurring a 
 can make the phone skip frames. Taken out with the video (`clearLayer` → `detachSmooth`).
 Tested in headless Chromium with a 15 fps webm (15 measured, 67 ms fades, canvases take turns).
 
-**Smooth loop** (build 25: the owner saw a jump when the video started again): no plain `loop`.
-`startLoop` puts two copies of the video in the layer (`[data-kp-player]` wraps, each with its
-own smoothing canvases; the frame rate carries over in `knownFps`). The spare waits paused and
-hidden at the start; when the playing one has `min(900 ms, a quarter of its length)` left
-(`loopCheck` every 50 ms; at its end at the latest) the spare plays on top and fades in
-(ease-in-out), then the old one pauses, hides and goes back to the start. The Kin's menu pauses
-both (`lp.paused`), and only the right one plays after. `drop()` now stops the layers' videos.
-Tested: a 2 s, 15 fps webm went round 3 times in 4.5 s with 500 ms fades.
+**Loop** (build 26): the video keeps its plain `loop`, and when it starts again (`mediaTime`
+goes back) its last frame, still on the top canvas, is copied to a third "tail" canvas on top
+(z 3) that fades out in 250 ms (`LOOP_FADE_MS`, ease-out) over the start. Build 25 used two
+copies of the video with a 0.9 s crossfade before the end: the owner found it slow and the chat
+glitchy, so it's gone (one video, one decoder). Frames are drawn at most 1280 px
+(`MOST_PX`) on solid canvases (`alpha: false`, contexts kept). Smoothing off: plain loop, no
+fade. `detachSmooth` takes all three canvases out (a left-behind tail per slide was caught in
+testing). Tested: a 2 s, 15 fps webm faded each time at 0.01 s into the start, 3 canvases per video.
 
 ## 🔒 App lock (`Lock.kt`)
 

@@ -690,12 +690,11 @@
     else if (!state.shown) box.style.backgroundColor = '';
     dim.style.visibility = peek ? 'hidden' : '';
     layers.forEach(function (l) {
-      var lp = l.__kpLoop;
-      if (!lp || lp.paused === peek) return;
-      lp.paused = peek;
-      lp.players.forEach(function (pl, i) {
-        if (peek) pl.video.pause();
-        else if (i === lp.cur || lp.fading) playQuietly(pl.video);
+      if (!!l.__kpPaused === peek) return;
+      l.__kpPaused = peek;
+      Array.prototype.forEach.call(l.querySelectorAll('video'), function (v) {
+        if (peek) v.pause();
+        else playQuietly(v);
       });
     });
   }
@@ -745,7 +744,7 @@
     return items[state.pos];
   }
 
-  /** A muted video filling the screen like the pictures do (round and round: see [startLoop]). */
+  /** A muted video that plays round and round, filling the screen like the pictures do. */
   function makeVideo(url) {
     var v = document.createElement('video');
     v.muted = true;
@@ -768,91 +767,14 @@
 
   /** Stops and takes out a layer's video, if it has one. */
   function clearLayer(layer) {
-    stopLoop(layer);
+    detachSmooth(layer);
     Array.prototype.slice.call(layer.querySelectorAll('video')).forEach(dispose);
+    layer.__kpPaused = false;
   }
 
   function playQuietly(v) {
     var p = v.play();
     if (p && p.catch) p.catch(function () {});
-  }
-
-  // ---- Round and round without a jump ----
-  // A video's last frame rarely matches its first, so a plain loop jumps back (owner, build 24).
-  // Instead a second copy waits at the start; just before the end it starts playing on top and
-  // fades in, then the first one goes back to the start and waits. Each copy has its own
-  // smoothing canvases.
-  var LOOP_FADE_MS = 900;
-
-  function startLoop(layer, video) {
-    stopLoop(layer);
-    var lp = {players: [], cur: 0, fading: false, paused: false, stopped: false, timer: 0};
-    layer.__kpLoop = lp;
-    lp.players.push(loopPlayer(layer, video));
-    var twin = makeVideo(video.getAttribute('src'));
-    twin.autoplay = false;
-    twin.removeAttribute('autoplay');
-    var spare = loopPlayer(layer, twin);
-    spare.wrap.style.opacity = '0';
-    lp.players.push(spare);
-    lp.timer = setInterval(function () { loopCheck(lp); }, 50);
-    playQuietly(video);
-  }
-
-  function loopPlayer(layer, video) {
-    var wrap = document.createElement('div');
-    wrap.setAttribute('data-kp-player', '1');
-    wrap.style.cssText = 'position:absolute;inset:0;';
-    video.loop = false;
-    wrap.appendChild(video);
-    layer.appendChild(wrap);
-    attachSmooth(wrap, video);
-    return {wrap: wrap, video: video};
-  }
-
-  function stopLoop(layer) {
-    var lp = layer.__kpLoop;
-    if (!lp) return;
-    lp.stopped = true;
-    clearInterval(lp.timer);
-    lp.players.forEach(function (pl) {
-      detachSmooth(pl.wrap);
-      dispose(pl.video);
-      if (pl.wrap.parentNode) pl.wrap.parentNode.removeChild(pl.wrap);
-    });
-    layer.__kpLoop = null;
-  }
-
-  /** Near the end (or at it): time for the copy waiting at the start. */
-  function loopCheck(lp) {
-    if (lp.stopped || lp.paused || lp.fading) return;
-    var a = lp.players[lp.cur].video, d = a.duration;
-    if (a.ended) return crossLoop(lp, 300);
-    if (!isFinite(d) || d <= 0 || a.paused) return;
-    var fade = Math.min(LOOP_FADE_MS, d * 250);
-    if ((d - a.currentTime) * 1000 <= fade) crossLoop(lp, fade);
-  }
-
-  function crossLoop(lp, fade) {
-    lp.fading = true;
-    var from = lp.players[lp.cur], to = lp.players[1 - lp.cur];
-    try { if (to.video.currentTime > 0.05) to.video.currentTime = 0; } catch (e) {}
-    playQuietly(to.video);
-    from.wrap.style.zIndex = '1';
-    to.wrap.style.zIndex = '2';
-    to.wrap.style.opacity = '1';
-    var done = function () {
-      if (lp.stopped) return;
-      from.video.pause();
-      from.wrap.style.opacity = '0';
-      try { from.video.currentTime = 0; } catch (e) {}
-      lp.cur = 1 - lp.cur;
-      lp.fading = false;
-      if (lp.paused) to.video.pause();
-    };
-    var anim = to.wrap.animate ? to.wrap.animate([{opacity: 0}, {opacity: 1}], {duration: fade, easing: 'ease-in-out'}) : null;
-    if (anim) anim.onfinish = done;
-    else setTimeout(done, fade);
   }
 
   // ---- Smooth motion ----
@@ -862,25 +784,39 @@
   // behind, which a looping wallpaper never shows). The video's real frame rate is measured and
   // told to the app. Videos with 45 or more frames a second are left as they are.
   var smoothOn = true, knownFps = {};
+  // When the video starts again, its last frame fades out over the start this fast (owner, build
+  // 25: a 0.9 s fade with two copies of the video felt slow and made the chat glitchy).
+  var LOOP_FADE_MS = 250;
+  var MOST_PX = 1280;  // frames are drawn at most this big (a phone-sized copy is plenty under the chat)
 
   function attachSmooth(layer, video) {
     detachSmooth(layer);
     if (typeof video.requestVideoFrameCallback !== 'function') return;
     var known = knownFps[video.getAttribute('src')] || 0;
-    var s = {video: video, canvases: [], anims: [null, null], cur: -1, gaps: [], lastMedia: -1, lastCount: 0,
-      frame: known ? 1000 / known : 0, fps: known, stopped: false};
-    for (var i = 0; i < 2; i++) {
+    var s = {video: video, canvases: [], ctx: [], anims: [null, null], cur: -1, gaps: [], lastMedia: -1, lastCount: 0,
+      frame: known ? 1000 / known : 0, fps: known, stopped: false, tail: null, tailAnim: null};
+    for (var i = 0; i < 3; i++) {
       var c = document.createElement('canvas');
-      c.setAttribute('data-kp-smooth', '1');
-      c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%;opacity:0;';
+      c.setAttribute('data-kp-smooth', i === 2 ? 'tail' : '1');
+      c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%;opacity:0;' +
+        (i === 2 ? 'z-index:3;' : '');
       layer.appendChild(c);
-      s.canvases.push(c);
+      // Solid (no see-through) canvases are cheaper for the phone to draw.
+      s.ctx.push(c.getContext('2d', {alpha: false}));
+      if (i === 2) s.tail = c; else s.canvases.push(c);
     }
     layer.__kpSmooth = s;
     var onFrame = function (now, meta) {
       if (s.stopped) return;
+      var m = meta && typeof meta.mediaTime === 'number' ? meta.mediaTime : -1;
+      var startedAgain = s.lastMedia >= 0 && m >= 0 && m < s.lastMedia - 0.05;
       measureFrames(s, meta);
-      if (smoothOn && s.fps && s.fps < 45) blendIn(s); else restSmooth(s);
+      if (smoothOn && s.fps && s.fps < 45) {
+        if (startedAgain) fadeTail(s);
+        blendIn(s);
+      } else {
+        restSmooth(s);
+      }
       video.requestVideoFrameCallback(onFrame);
     };
     video.requestVideoFrameCallback(onFrame);
@@ -890,7 +826,8 @@
     var s = layer.__kpSmooth;
     if (!s) return;
     s.stopped = true;
-    s.canvases.forEach(function (c) { if (c.parentNode) c.parentNode.removeChild(c); });
+    if (s.tailAnim) s.tailAnim.cancel();
+    s.canvases.concat(s.tail).forEach(function (c) { if (c && c.parentNode) c.parentNode.removeChild(c); });
     layer.__kpSmooth = null;
   }
 
@@ -920,7 +857,8 @@
 
   /** The new frame goes on the spare canvas and fades in over the last one. */
   function blendIn(s) {
-    var v = s.video, w = v.videoWidth, h = v.videoHeight;
+    var v = s.video, scale = Math.min(1, MOST_PX / Math.max(v.videoWidth, v.videoHeight || 1));
+    var w = Math.round(v.videoWidth * scale), h = Math.round(v.videoHeight * scale);
     if (!w || !h) return;
     var next = s.cur === 0 ? 1 : 0, c = s.canvases[next];
     if (c.width !== w || c.height !== h) {
@@ -928,7 +866,7 @@
       c.height = h;
     }
     try {
-      c.getContext('2d').drawImage(v, 0, 0, w, h);
+      s.ctx[next].drawImage(v, 0, 0, w, h);
     } catch (e) {
       restSmooth(s);
       return;
@@ -948,8 +886,31 @@
     s.cur = next;
   }
 
+  /**
+   * The video just started again: its last frame (still on the top canvas) goes on the tail
+   * canvas above everything and fades out over the start, so there's no jump and no wait.
+   */
+  function fadeTail(s) {
+    if (s.cur < 0) return;
+    var last = s.canvases[s.cur], t = s.tail;
+    if (t.width !== last.width || t.height !== last.height) {
+      t.width = last.width;
+      t.height = last.height;
+    }
+    try {
+      s.ctx[2].drawImage(last, 0, 0);
+    } catch (e) {
+      return;
+    }
+    if (s.tailAnim) s.tailAnim.cancel();
+    t.style.opacity = '0';
+    s.tailAnim = t.animate ? t.animate([{opacity: 1}, {opacity: 0}], {duration: LOOP_FADE_MS, easing: 'ease-out'}) : null;
+  }
+
   /** Smoothing off (or not needed): the canvases hide and the video shows as it is. */
   function restSmooth(s) {
+    if (s.tailAnim) s.tailAnim.cancel();
+    s.tailAnim = null;
     if (s.cur < 0) return;
     s.canvases.forEach(function (c, i) {
       if (s.anims[i]) s.anims[i].cancel();
@@ -963,7 +924,11 @@
     clearLayer(layer);
     if (item.kind === 'video') {
       layer.style.backgroundImage = item.poster ? css(item.poster) : '';
-      if (video) startLoop(layer, video);
+      if (video) {
+        layer.appendChild(video);
+        attachSmooth(layer, video);
+        playQuietly(video);
+      }
     } else {
       layer.style.backgroundImage = css(item.url);
     }
