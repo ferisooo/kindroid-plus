@@ -200,6 +200,15 @@ glitchy, so it's gone (one video, one decoder). Frames are drawn at most 1280 px
 fade. `detachSmooth` takes all three canvases out (a left-behind tail per slide was caught in
 testing). Tested: a 2 s, 15 fps webm faded each time at 0.01 s into the start, 3 canvases per video.
 
+**Fit** (build 28): the owner found videos zoomed in (cover cut the sides off on a tall phone)
+and liked how they looked with the keyboard open (shorter chat, whole width). `fitMedia` (each
+tick and on resize): when the box is taller than the video (cutting > 3% off the sides) the
+video, its smoothing canvases and the still under it use `contain` (middle); otherwise `cover`
+at 50% 30% as before. The bands get `addFill`: a 40 px wide canvas with the video's first frame
+(drawn once, canvas `filter` blur, 45% black over it) stretched under the video, shown only with
+`contain`; `clearLayer` takes it out. Photos still fill the screen. Tested in headless Chromium
+(400x800 with a 320x480 video: contain + fill; 400x420: cover, fill hidden).
+
 ## 🔒 App lock (`Lock.kt`)
 
 PIN (4-12 numbers; a saved one opens as soon as its length is typed), pattern

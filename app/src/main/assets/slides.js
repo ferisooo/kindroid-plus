@@ -765,11 +765,69 @@
     if (v.parentNode) v.parentNode.removeChild(v);
   }
 
-  /** Stops and takes out a layer's video, if it has one. */
+  /** Stops and takes out a layer's video (and its blurred fill), if it has one. */
   function clearLayer(layer) {
     detachSmooth(layer);
-    Array.prototype.slice.call(layer.querySelectorAll('video')).forEach(dispose);
+    Array.prototype.slice.call(layer.querySelectorAll('video, [data-kp-fill]')).forEach(function (el) {
+      if (el.tagName === 'VIDEO') dispose(el);
+      else if (el.parentNode) el.parentNode.removeChild(el);
+    });
+    layer.style.backgroundSize = 'cover';
+    layer.style.backgroundPosition = '50% 30%';
     layer.__kpPaused = false;
+  }
+
+  // ---- Fit ----
+  // Videos show their whole width (owner: they looked zoomed in, and only looked right with the
+  // keyboard open, when the chat is shorter). On a tall screen the space above and below gets a
+  // soft blurred copy of the video's picture instead of black bars.
+
+  /** A tiny, blurred, darker copy of the video's first frame, stretched under it. Drawn once. */
+  function addFill(layer, video) {
+    var c = document.createElement('canvas');
+    c.setAttribute('data-kp-fill', '1');
+    c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;';
+    layer.insertBefore(c, layer.firstChild);
+    var grab = function () {
+      var vw = video.videoWidth, vh = video.videoHeight;
+      if (!vw || !vh || !c.parentNode) return;
+      var w = 40, h = Math.max(1, Math.round(w * vh / vw)), x = c.getContext('2d');
+      c.width = w;
+      c.height = h;
+      try {
+        x.filter = 'blur(2px)';
+        x.drawImage(video, -4, -4, w + 8, h + 8);  // a little bigger, so the edges stay solid
+        x.filter = 'none';
+        x.fillStyle = 'rgba(0,0,0,.45)';
+        x.fillRect(0, 0, w, h);
+      } catch (e) {}
+    };
+    if (video.readyState >= 2) grab();
+    else video.addEventListener('loadeddata', grab, {once: true});
+  }
+
+  /**
+   * Taller screen than the video: the whole width shows, in the middle, with the fill above and
+   * below. Otherwise (keyboard open, or a wide screen) it fills the screen as before.
+   */
+  function fitMedia(layer) {
+    var v = layer.querySelector('video');
+    if (!v || !box) return;
+    var bw = box.clientWidth, bh = box.clientHeight, vw = v.videoWidth, vh = v.videoHeight;
+    if (!bw || !bh || !vw || !vh) return;
+    var fit = bw / bh < (vw / vh) * 0.97;  // filling would cut more than a sliver off the sides
+    var how = fit ? 'contain' : 'cover', where = fit ? '50% 50%' : '50% 30%';
+    Array.prototype.forEach.call(layer.querySelectorAll('video, canvas[data-kp-smooth]'), function (el) {
+      if (el.style.objectFit === how) return;
+      el.style.objectFit = how;
+      el.style.objectPosition = where;
+    });
+    if (layer.style.backgroundSize !== how) {
+      layer.style.backgroundSize = how;  // the still under the video, in the same place
+      layer.style.backgroundPosition = where;
+    }
+    var f = layer.querySelector('[data-kp-fill]');
+    if (f) f.style.display = fit ? 'block' : 'none';
   }
 
   function playQuietly(v) {
@@ -925,8 +983,11 @@
     if (item.kind === 'video') {
       layer.style.backgroundImage = item.poster ? css(item.poster) : '';
       if (video) {
+        addFill(layer, video);
         layer.appendChild(video);
         attachSmooth(layer, video);
+        fitMedia(layer);
+        if (!video.videoWidth) video.addEventListener('loadedmetadata', function () { fitMedia(layer); }, {once: true});
         playQuietly(video);
       }
     } else {
@@ -2041,6 +2102,7 @@
     if (!items.length) return;
     if (!ensureLayers()) return;
     matchKindroid(cfg);
+    layers.forEach(fitMedia);
     darkenForMenu(state.peeked);
     if (state.peeked) return;  // no new pictures while the menu covers them
     // Just the one (a 📌 wallpaper, or a single picture): it stays, and a video keeps looping.
@@ -2057,6 +2119,8 @@
     return;
   }
   listenForWallpaper();
+  // The keyboard opening or closing changes the chat's height: videos fit again right away.
+  window.addEventListener('resize', function () { layers.forEach(fitMedia); });
   setInterval(tick, TICK_MS);
   tick();
 })();
