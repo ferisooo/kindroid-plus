@@ -34,7 +34,7 @@ import kotlin.math.min
  * opens and when you come back to it. Only a salted PBKDF2 hash of it is kept.
  *
  * Forgot it? "Forgot?" starts over: Kindroid+ forgets everything on this phone (the Kindroid
- * login, the lock, pictures, settings). The Kindroid account and chats live on
+ * login, the lock, the AI key, pictures, settings). The Kindroid account and chats live on
  * Kindroid, so logging in again brings them back. No reinstall needed.
  */
 class Lock(private val activity: Activity, private val root: FrameLayout, private val startOver: () -> Unit) {
@@ -254,7 +254,7 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
             .setTitle("Forgot it?")
             .setMessage(
                 "You can start over: Kindroid+ forgets everything on this phone (your Kindroid login, the lock, " +
-                    "your pictures and settings).\n\nYour Kindroid account and chats are safe on Kindroid. " +
+                    "your AI key, your pictures and settings).\n\nYour Kindroid account and chats are safe on Kindroid. " +
                     "Just log in again after."
             )
             .setPositiveButton("Start over") { _, _ -> startOver() }

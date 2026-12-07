@@ -11,7 +11,8 @@ chat background (the selfie slideshow).
   pop-ups, uploads, offline note, fast reopen, singleTask, lock timing, start
   over), `Slides.kt` (the 🖼 button and "Kindroid+ 💕" pop-up; the page
   bridge; the hidden gallery pass), `Lock.kt` (app lock), `MyPictures.kt`
-  (own pictures), and `assets/slides.js` (everything on the page).
+  (own pictures), `Ai.kt` and `NewKin.kt` (✨ New Kin: a backstory written with
+  the owner's own AI key), and `assets/slides.js` (everything on the page).
 - Kindroid's real site is **kindroid.ai** (the owner said kindroid.com; both
   are kept in the app). Login is by email code; "Sign in with Google" is
   blocked by Google inside apps.
@@ -221,12 +222,56 @@ recent-apps picture is hidden (Android 13+). "Forgot?" = start over: clears the
 page's storage, cookies, WebStorage, all prefs and my pictures, then recreates
 (the Kindroid account is untouched; log in again).
 
-## ✨ AI ideas: taken out (Dec 2026)
+## ✨ New Kin: a backstory from what the owner wants (`NewKin.kt`, Dec 2026)
 
-The owner's-own-AI-key ideas (`Ai.kt`, `Ideas.kt`, the ✨ Ideas pills on the
-scene and Kin settings boxes, "💬 What to say?" over the message box, the
-✨ AI ideas tile) were all removed at the owner's ask; a saved key (prefs "ai")
-is cleared at start. They're in git history if wanted back.
+The ✨ New Kin tile in the 🖼 pop-up ("Write a backstory…", "Copy the last
+backstory", "Your AI and key…"). The owner picks Claude, ChatGPT, Gemini, Grok
+or DeepSeek and pastes a key (prefs "ai", app-only storage, allowBackup off;
+checked by listing models, which costs nothing). One pop-up, three stages:
+1. "What Kin do you want?" (free text).
+2. The AI's questions, when the wish is vague ("a robot", "a nurse that loves
+   me"): each with three answers to tap or a box to type in; every one must be
+   answered. At most 3 rounds (`MAX_ROUNDS`), then it has to write.
+3. The backstory in a box to edit, with a counter, "Change it ✨" (say what to
+   change), "Again ✨" (a different version) and "Copy 📋". It is copied, not
+   put in a box: the 🖼 button only shows in a chat, never while a Kin is made,
+   so the owner pastes it in the new Kin's Personality box. The last one is kept
+   (prefs "ai", `last_backstory`).
+
+Each step is one stateless call: `prompt` sends the wish, every question and
+answer so far, and what's asked for now; the AI answers `QUESTIONS` ("Q:" lines
+with "- " example answers) or `BACKSTORY` + the text, read by `parse` (forgiving
+about bold marks, numbers, code fences, a missing heading). The AI must know
+before writing: name / age (adult) / gender or kind of being, what they do, 3+
+traits, how they talk, the relationship and what the Kin calls the owner, a
+quirk or two.
+
+**Format for Kindroid's Ember model** (`SYSTEM`; from Kindroid's help center,
+"Ember LLM Guide" and "Customizing personality", read only as search summaries
+because kindroid.ai is blocked in the sandbox, plus the community's usual
+advice): core identity only (who the Kin is, how they speak, key traits, the
+relationship; lore belongs in Journal entries), third person present tense,
+flowing prose in 3-5 short paragraphs, traits shown as behaviour, positive
+wording (what the Kin IS), no heavy trauma, 1,300-1,900 characters (the box
+holds 2,000, or 2,500 for subscribers; `tidy` cuts at a sentence under 2,000).
+
+The earlier AI ideas (✨ Ideas pills on the scene and Kin settings boxes,
+"💬 What to say?" over the message box, `Ideas.kt`) were removed at the owner's
+ask in build 29, which also wiped a saved key once; they're in git history.
+
+`Ai.kt`: plain HttpURLConnection, never through the page. Claude: Messages API,
+`claude-opus-5-5`, effort from the caller (medium for backstories),
+`fallbacks: "default"` with beta `server-side-fallback-2026-07-01`,
+anthropic-version 2026-10-21, refusal → plain words. ChatGPT / Grok / DeepSeek:
+chat completions (no token limits; temperature 1.3 only on DeepSeek, the others
+refuse sampling settings). Gemini: generateContent with `x-goog-api-key`,
+thoughts left out. For the non-Claude ones the model is picked from the key's
+own model list (`pickModel`: newest general one), remembered, and picked again
+if it goes away; a typed model is never swapped.
+Tested on the JVM (`parse`, `tidy`, `prompt`) and with stand-in Claude models
+given the real prompts (a vague wish got 4 questions with 3 answers each, then
+one about quirks, then a 1,674-character backstory in the format); not against
+a real key, and the pop-up itself only on the phone.
 
 ## While the Kin's menu is open
 
@@ -243,7 +288,7 @@ everything (other site data was still there), so the cause wasn't found here.
 
 The 🖼 pop-up is a grid of same-size tiles, 3 a row (`tile`, `menu`; a short
 last row is padded): Order, Speed, Boxes / Show, ⭐ Favorites, 📱 Pictures /
-Bars, 🔒 Lock.
+✨ New Kin, Bars, 🔒 Lock.
 From kindroid.ai (mapped and tried live by the PC session): top
 `…_header-overlay > header.…_row-wallpaper` (dark glass, 44 px buttons), bottom
 `…_input-overlay > …_wrapper-wallpaper > …_bar` (Message box, + / wand / mic,

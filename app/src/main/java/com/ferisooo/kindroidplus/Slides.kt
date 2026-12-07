@@ -138,6 +138,9 @@ class Slides(
         web.addJavascriptInterface(Bridge(), bridgeName)
     }
 
+    /** ✨ New Kin: the owner's own AI asks what Kin they want and writes its backstory. */
+    private val newKin = NewKin(activity)
+
     /** Runs [js] on the page you see, and hands its answer (JSON) to [done]. */
     private fun onPage(js: String, done: (String?) -> Unit) {
         val web = page ?: return done(null)
@@ -386,6 +389,21 @@ class Slides(
                 menu(v, listOf("Add pictures…" to false, "See all / take out…" to false)) {
                     close()
                     if (it == 0) myPictures.pick() else myPictures.manage()
+                }
+            },
+            tile("✨ New Kin", { newKin.provider?.label?.substringBefore(" (") ?: "Set up" }) { v ->
+                val items = listOfNotNull(
+                    "✨ Write a backstory…",
+                    "📋 Copy the last backstory".takeIf { newKin.last.isNotEmpty() },
+                    "Your AI and key…",
+                )
+                menu(v, items.map { it to false }) {
+                    close()
+                    when {
+                        it == 0 -> newKin.open()
+                        it == items.lastIndex -> newKin.setUp()
+                        else -> newKin.copyLast()
+                    }
                 }
             },
             tile("Bars", { barsLabel() }) { chooseBars() },
