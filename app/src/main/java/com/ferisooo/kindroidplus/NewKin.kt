@@ -31,12 +31,19 @@ import android.widget.Toast
  * first asks about what's missing (each question comes with three answers to tap, or type
  * your own), for up to three rounds. Then it writes the backstory the way Kindroid's Ember
  * model likes it (see [SYSTEM]): third person, core identity only, positive wording, a few
- * short paragraphs, under 2,000 characters. The result is copied, to paste in the new Kin's
- * Personality box (the 🖼 button isn't there while a Kin is being made).
+ * short paragraphs, under 2,000 characters.
+ *
+ * Two ways in. While a Kin is being made, the page shows "✨ Write it for me" by the
+ * Personality box (slides.js) and hands over the name already typed and the box's size
+ * ([Box]); "Use it" then puts the backstory in that box ([putInBox]; Kindroid's own "Create
+ * Kindroid" button still decides). From the ✨ New Kin tile there's no box, so it's copied.
  *
  * The key stays on the phone (app-only storage, not backed up) and goes only to that AI.
  */
-class NewKin(private val activity: Activity) {
+class NewKin(private val activity: Activity, private val putInBox: (String, (Boolean) -> Unit) -> Unit) {
+
+    /** The new Kin's Personality box on the page: the [name] already given, how much it holds, what's in it. */
+    data class Box(val name: String, val limit: Int, val current: String)
 
     private val prefs = activity.getSharedPreferences("ai", Context.MODE_PRIVATE)
     private val ai = Ai()
@@ -51,10 +58,10 @@ class NewKin(private val activity: Activity) {
     private fun typedModel(p: Ai.Provider) = prefs.getString(MODEL + p.key, null).orEmpty()
     private fun pickedModel(p: Ai.Provider) = prefs.getString(PICKED + p.key, null).orEmpty()
 
-    /** Starts a new backstory; sets up the AI first if there's no key yet. */
-    fun open() {
+    /** Starts a new backstory, for [box] on the page if there is one; sets up the AI first if there's no key yet. */
+    fun open(box: Box? = null) {
         val p = provider
-        if (p == null) setUp { open() } else Interview(p).show()
+        if (p == null) setUp { open(box) } else Interview(p, box).show()
     }
 
     fun copyLast() {
@@ -163,9 +170,12 @@ class NewKin(private val activity: Activity) {
      * changes: say what you want → answer the AI's questions (maybe more than once) → the
      * backstory, to copy, change or have written again.
      */
-    private inner class Interview(private val p: Ai.Provider) {
-        /** What the owner first said they want. */
-        private var want = ""
+    private inner class Interview(private val p: Ai.Provider, private val box: Box?) {
+        /** What the owner first said they want (starting from what's already in the box). */
+        private var want = box?.current?.trim().orEmpty()
+
+        /** How much the Personality box holds. */
+        private val limit = box?.limit?.takeIf { it >= 500 } ?: LIMIT
 
         /** The AI's questions so far with the owner's answers, and how many rounds of them. */
         private val answered = mutableListOf<Pair<String, String>>()
@@ -187,22 +197,22 @@ class NewKin(private val activity: Activity) {
         private var again: Button? = null
 
         fun show() {
-            val box = column()
-            box.addView(small("Using ${p.label} · change").apply {
+            val content = column()
+            content.addView(small("Using ${p.label} · change").apply {
                 setOnClickListener {
                     dialog.dismiss()
-                    setUp { open() }
+                    setUp { open(box) }
                 }
             })
-            box.addView(stage)
-            box.addView(spinner, LinearLayout.LayoutParams(dp(36), dp(36)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
-            box.addView(status)
-            box.addView(small("Sent to ${p.label}: only what you type in here.").apply { alpha = 0.55f })
-            scroll.addView(box)
+            content.addView(stage)
+            content.addView(spinner, LinearLayout.LayoutParams(dp(36), dp(36)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
+            content.addView(status)
+            content.addView(small("Sent to ${p.label}: only what you type in here.").apply { alpha = 0.55f })
+            scroll.addView(content)
             // The first box has to be in the pop-up before it opens, or Android gives it no keyboard.
             describe()
             dialog = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle("✨ New Kin")
+                .setTitle(if (box?.name.isNullOrBlank()) "✨ New Kin" else "✨ ${box?.name}")
                 .setView(scroll)
                 .setPositiveButton("Next ✨", null)
                 .setNeutralButton("Again ✨", null)
@@ -221,15 +231,17 @@ class NewKin(private val activity: Activity) {
         /** First: what Kin do you want? */
         private fun describe() {
             stage.removeAllViews()
-            stage.addView(heading("What Kin do you want?"))
-            val box = textBox("e.g. Mia, 26, a night-shift nurse. Warm and teasing, a little bossy. She's my girlfriend and calls me love…", 3)
-            stage.addView(box)
+            val name = box?.name.orEmpty()
+            stage.addView(heading(if (name.isBlank()) "What Kin do you want?" else "Who should $name be?"))
+            val wish = textBox("e.g. a 26-year-old night-shift nurse. Warm and teasing, a little bossy. She's my girlfriend and calls me love…", 3)
+            wish.setText(want)
+            stage.addView(wish)
             stage.addView(small("Say as much as you like: who they are, how they act, how they talk, what you are to each other. I'll ask about anything that's missing before I write."))
             onNext = {
-                want = box.text.toString().trim()
+                want = wish.text.toString().trim()
                 if (want.length < 3) status.text = "⚠️ Tell me a little about the Kin first." else ask()
             }
-            box.requestFocus()
+            wish.requestFocus()
         }
 
         /** The AI wants to know more: every question has to be answered before going on. */
@@ -274,19 +286,19 @@ class NewKin(private val activity: Activity) {
             prefs.edit().putString(LAST, text).apply()
             stage.removeAllViews()
             stage.addView(heading("Your Kin's backstory"))
-            val box = textBox("", 4).apply { textSize = 14f }
+            val story = textBox("", 4).apply { textSize = 14f }
             val count = small("").apply { gravity = Gravity.END }
-            box.addTextChangedListener(object : TextWatcher {
+            story.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, n: Int) {}
                 override fun afterTextChanged(s: Editable?) {
                     val n = s?.length ?: 0
-                    count.text = "$n characters · the box holds $LIMIT ($LIMIT_SUBSCRIBER with a subscription)"
-                    count.setTextColor(if (n > LIMIT) Color.rgb(0xFF, 0x80, 0x80) else Color.LTGRAY)
+                    count.text = if (box != null) "$n/$limit" else "$n characters · the box holds $LIMIT ($LIMIT_SUBSCRIBER with a subscription)"
+                    count.setTextColor(if (n > limit) Color.rgb(0xFF, 0x80, 0x80) else Color.LTGRAY)
                 }
             })
-            box.setText(text)
-            stage.addView(box)
+            story.setText(text)
+            stage.addView(story)
             stage.addView(count)
             stage.addView(heading("Want something changed?"))
             val change = textBox("e.g. make her more teasing, she's a vet instead…", 1)
@@ -295,17 +307,28 @@ class NewKin(private val activity: Activity) {
                 val note = change.text.toString().trim()
                 if (working) return@pill
                 if (note.length < 3) status.text = "⚠️ Say what to change first."
-                else ask(change = note, current = box.text.toString().trim())
+                else ask(change = note, current = story.text.toString().trim())
             }.apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(8) })
-            stage.addView(small("Copy it, then paste it in your new Kin's Personality box in Kindroid 💕"))
-            next?.text = "Copy 📋"
+            stage.addView(small(
+                if (box != null) "\"Use it\" puts it in the Personality box. Kindroid's Create button still decides 💕"
+                else "Copy it, then paste it in your new Kin's Personality box in Kindroid 💕"
+            ))
+            next?.text = if (box != null) "Use it ✨" else "Copy 📋"
             again?.visibility = View.VISIBLE
             onNext = {
-                val mine = box.text.toString().trim()
+                val mine = story.text.toString().trim()
                 if (mine.isNotEmpty()) {
                     prefs.edit().putString(LAST, mine).apply()
-                    copy(mine)
-                    dialog.dismiss()
+                    if (box == null) {
+                        copy(mine)
+                        dialog.dismiss()
+                    } else {
+                        putInBox(mine) { done ->
+                            // The box went away meanwhile: copied instead, to paste by hand.
+                            if (done) Toast.makeText(activity, "It's in the Personality box 💕", Toast.LENGTH_LONG).show() else copy(mine)
+                            dialog.dismiss()
+                        }
+                    }
                 }
             }
             onAgain = { ask(different = true) }
@@ -320,14 +343,15 @@ class NewKin(private val activity: Activity) {
             if (working) return
             val mustWrite = change.isNotEmpty() || different || rounds >= MAX_ROUNDS
             busy(true, if (rounds == 0 && !mustWrite) "Thinking…" else "Writing…")
-            val question = prompt(want, answered, rounds >= MAX_ROUNDS, if (different) drafts else emptyList(), change, current)
+            val question = prompt(want, answered, rounds >= MAX_ROUNDS, if (different) drafts else emptyList(), change, current, box?.name.orEmpty())
+            val most = limit
             Thread {
                 val typed = typedModel(p)
                 val outcome = runCatching {
                     val reply = ai.write(p, keyFor(p), typed.ifEmpty { pickedModel(p) }, SYSTEM, question, typed = typed.isNotEmpty(), effort = "medium") { model ->
                         if (typed.isEmpty()) prefs.edit().putString(PICKED + p.key, model).apply()
                     }
-                    parse(reply.text)
+                    parse(reply.text, most)
                 }
                 activity.runOnUiThread {
                     if (!dialog.isShowing) return@runOnUiThread
@@ -477,8 +501,9 @@ class NewKin(private val activity: Activity) {
         /** Everything said so far, as the AI gets it. */
         fun prompt(
             want: String, answered: List<Pair<String, String>>, lastRound: Boolean,
-            drafts: List<String> = emptyList(), change: String = "", current: String = "",
+            drafts: List<String> = emptyList(), change: String = "", current: String = "", name: String = "",
         ): String = buildString {
+            if (name.isNotBlank()) append("The Kin's name (already chosen, don't ask for it): ").append(name.take(40)).append('\n')
             append("The Kin I want: ").append(want.take(4000)).append('\n')
             if (answered.isNotEmpty()) {
                 append("\nYour questions so far, with my answers:\n")
@@ -501,14 +526,14 @@ class NewKin(private val activity: Activity) {
             }
         }
 
-        /** Reads the AI's answer: its questions, or the backstory. */
-        fun parse(reply: String): Step {
+        /** Reads the AI's answer: its questions, or the backstory (at most [limit] characters). */
+        fun parse(reply: String, limit: Int = LIMIT): Step {
             val text = reply.replace("\r\n", "\n").replace("```", "").trim()
             val lines = text.lines()
             fun marker(line: String) = line.trim().trim('*', '#', ':', '_', ' ').uppercase()
             val story = lines.indexOfLast { marker(it) == "BACKSTORY" }
             if (story >= 0) {
-                val written = tidy(lines.drop(story + 1).joinToString("\n"))
+                val written = tidy(lines.drop(story + 1).joinToString("\n"), limit)
                 if (written.length < 200) throw Ai.Problem("The AI's backstory came out too short. Try again.")
                 return Step.Done(written)
             }
@@ -516,7 +541,7 @@ class NewKin(private val activity: Activity) {
             val asked = questions(if (at >= 0) lines.drop(at + 1) else lines, loose = at >= 0)
             if (asked.isNotEmpty()) return Step.Ask(asked.take(4))
             // No heading at all: a long piece of writing is the backstory.
-            val written = tidy(text)
+            val written = tidy(text, limit)
             if (written.length >= 300) return Step.Done(written)
             throw Ai.Problem("The AI's answer wasn't clear. Try again.")
         }

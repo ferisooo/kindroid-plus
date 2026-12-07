@@ -224,8 +224,28 @@ page's storage, cookies, WebStorage, all prefs and my pictures, then recreates
 
 ## ✨ New Kin: a backstory from what the owner wants (`NewKin.kt`, Dec 2026)
 
-The ✨ New Kin tile in the 🖼 pop-up ("Write a backstory…", "Copy the last
-backstory", "Your AI and key…"). The owner picks Claude, ChatGPT, Gemini, Grok
+Two ways in:
+- **While a Kin is being made** (build 31; the owner's screenshot showed nothing
+  there, since the 🖼 button only shows in a chat with no sheet open): the last
+  step is a sheet over the Kins list titled "Craft <name>'s personality", with
+  "Generate personality & greeting", a "Personality *" box (counter "0/2500",
+  placeholder "Their history, traits, how they speak..."), a "Kindroid
+  Greeting *" box (0/750), a footer with "Create Kindroid" and "Tie a persona".
+  slides.js (`newKinBox`: the "Craft …'s personality" title, pieced together
+  from React's separate text nodes, or a "Create Kindroid" button; then the
+  textarea with that placeholder, else the one with maxlength ≥ 2000) puts a
+  pill "✨ Write it for me" (`#kp-new-kin`, on `document.body`) in the box's
+  title row left of its counter (`counterOf`); it follows the sheet's scroll and
+  hides when the row is covered or scrolled away (`elementFromPoint`). Never in
+  a Kin's settings (no title, no Create button), where the owner wanted no
+  pills. A tap → `bridge.newKin({name, limit, current})`; the pop-up then knows
+  the name (not asked again), starts from what's in the box, and "Use it ✨"
+  fills the box (`__kpPutBackstory`: native value setter + "input"; copied
+  instead if the box is gone). Kindroid's "Create Kindroid" still decides.
+- **The ✨ New Kin tile** in the 🖼 pop-up ("Write a backstory…", "Copy the last
+  backstory", "Your AI and key…"): no box there, so the result is copied.
+
+The owner picks Claude, ChatGPT, Gemini, Grok
 or DeepSeek and pastes a key (prefs "ai", app-only storage, allowBackup off;
 checked by listing models, which costs nothing). One pop-up, three stages:
 1. "What Kin do you want?" (free text).
@@ -233,10 +253,8 @@ checked by listing models, which costs nothing). One pop-up, three stages:
    me"): each with three answers to tap or a box to type in; every one must be
    answered. At most 3 rounds (`MAX_ROUNDS`), then it has to write.
 3. The backstory in a box to edit, with a counter, "Change it ✨" (say what to
-   change), "Again ✨" (a different version) and "Copy 📋". It is copied, not
-   put in a box: the 🖼 button only shows in a chat, never while a Kin is made,
-   so the owner pastes it in the new Kin's Personality box. The last one is kept
-   (prefs "ai", `last_backstory`).
+   change), "Again ✨" (a different version) and "Use it ✨" / "Copy 📋". The
+   last one is kept (prefs "ai", `last_backstory`).
 
 Each step is one stateless call: `prompt` sends the wish, every question and
 answer so far, and what's asked for now; the AI answers `QUESTIONS` ("Q:" lines
@@ -270,8 +288,10 @@ own model list (`pickModel`: newest general one), remembered, and picked again
 if it goes away; a typed model is never swapped.
 Tested on the JVM (`parse`, `tidy`, `prompt`) and with stand-in Claude models
 given the real prompts (a vague wish got 4 questions with 3 answers each, then
-one about quirks, then a 1,674-character backstory in the format); not against
-a real key, and the pop-up itself only on the phone.
+one about quirks, then a 1,674-character backstory in the format); the pill in
+headless Chromium on a pretend "Craft stella's personality" sheet (place, tap,
+filling the box, scrolling, not in a Kin's settings). Not against a real key or
+the real site, and the pop-up itself only on the phone.
 
 ## While the Kin's menu is open
 

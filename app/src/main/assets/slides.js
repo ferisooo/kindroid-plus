@@ -1762,6 +1762,160 @@
     if (el.textContent !== css) el.textContent = css;
   }
 
+  // ---- ✨ New Kin: "Write it for me" on the sheet where a new Kin gets its personality ----
+  // From the owner's screenshot (Dec 2026): making a Kin ends on a sheet over the Kins list,
+  // titled "Craft <name>'s personality", with "Generate personality & greeting", a
+  // "Personality *" box (counter "0/2500", placeholder "Their history, traits, how they
+  // speak..."), a "Kindroid Greeting *" box (0/750) and a "Create Kindroid" button. The 🖼
+  // button isn't there (no chat, and a sheet is open), so the page puts a small pill in the
+  // Personality box's title row, left of its counter; the app then asks what Kin is wanted and
+  // puts the backstory in the box (React only hears the native value setter + an "input" event).
+
+  /** The words of the sheet's title that hold the new Kin's name ("Craft stella's personality"), or "". */
+  function craftName() {
+    var found = document.evaluate("//text()[starts-with(normalize-space(.), 'Craft')]", document.body, null,
+      XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+    for (var i = 0; i < found.snapshotLength; i++) {
+      var el = found.snapshotItem(i).parentElement;
+      if (!el || !el.offsetWidth) continue;
+      // React keeps "Craft ", the name and "'s personality" as separate pieces of one element.
+      var m = /^Craft\s+(.{1,40}?)['’]s\s+personality$/i.exec((el.textContent || '').replace(/\s+/g, ' ').trim());
+      if (m) return m[1].trim();
+    }
+    return null;
+  }
+
+  /** The new Kin's Personality box while a Kin is being made: {box, name}, or null. */
+  function newKinBox() {
+    // (Not the chat's own message box: with only that one on the page there's nothing to look for.)
+    var areas = Array.prototype.filter.call(document.querySelectorAll('textarea'), function (t) {
+      return t.offsetWidth > 0 && t.offsetHeight > 0 && t.getAttribute('aria-label') !== 'Message';
+    });
+    if (!areas.length) return null;
+    // Only while making a Kin: its title, or its "Create Kindroid" button (a Kin's settings
+    // have the same kind of box, and the owner wanted no button there).
+    var name = craftName(), making = name !== null;
+    if (!making) {
+      var buttons = document.querySelectorAll('button, [role="button"]');
+      for (var i = 0; i < buttons.length && !making; i++) {
+        making = buttons[i].offsetWidth > 0 && /^create kin/i.test((buttons[i].textContent || '').replace(/\s+/g, ' ').trim());
+      }
+    }
+    if (!making) return null;
+    var box = null;
+    areas.forEach(function (t) {
+      if (!box && /their history|how they speak/i.test(t.getAttribute('placeholder') || '')) box = t;
+    });
+    // No such hint: the box that holds the most (Personality 2000 / 2500, the greeting 750).
+    if (!box) {
+      areas.forEach(function (t) {
+        var most = Number(t.getAttribute('maxlength')) || 0;
+        if (most >= 2000 && (!box || most > Number(box.getAttribute('maxlength')))) box = t;
+      });
+    }
+    return box ? {box: box, name: name || ''} : null;
+  }
+
+  /** The box's "N/2500" character counter (Kindroid shows one in each box's title row), or null. */
+  function counterOf(box) {
+    var card = box.parentElement;
+    for (var up = 0; card && up < 4; up++, card = card.parentElement) {
+      var all = card.querySelectorAll('span, div, p, small');
+      for (var i = 0; i < all.length; i++) {
+        var el = all[i];
+        if (el.children.length || el.contains(box)) continue;
+        if (/^\s*\d+\s*\/\s*\d+\s*$/.test(el.textContent || '') && el.getBoundingClientRect().width > 0) return el;
+      }
+    }
+    return null;
+  }
+
+  var newKinPill = null, newKinFor = null, newKinTicks = 0;
+
+  /** From the tick: looks for the box once a second, and keeps the pill in place while it shows. */
+  function newKinTick() {
+    if ((newKinPill && newKinPill.parentNode) || ++newKinTicks % 4 === 0) showNewKinPill();
+  }
+
+  /** Shows the pill by the new Kin's Personality box (each tick, and as the sheet scrolls). */
+  function showNewKinPill() {
+    var found = newKinBox();
+    if (!found) {
+      if (newKinPill && newKinPill.parentNode) newKinPill.parentNode.removeChild(newKinPill);
+      newKinFor = null;
+      return;
+    }
+    if (!newKinPill) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.id = 'kp-new-kin';
+      b.textContent = '✨ Write it for me';
+      // pointer-events:auto: an open sheet may turn taps off on the rest of the page.
+      b.style.cssText = 'position:fixed;z-index:2147483000;pointer-events:auto;padding:4px 11px;border-radius:999px;' +
+        'border:1px solid rgba(255,111,165,.7);background:rgba(40,20,32,.92);color:#fff;font:600 12px system-ui,sans-serif;' +
+        'box-shadow:0 2px 8px rgba(0,0,0,.4);white-space:nowrap;';
+      // The sheet mustn't take a tap on the button as a tap outside it (which would close it).
+      ['pointerdown', 'mousedown', 'touchstart'].forEach(function (k) {
+        b.addEventListener(k, function (e) { e.stopPropagation(); }, true);
+      });
+      b.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var now = newKinBox();
+        if (!now) return;
+        newKinFor = now.box;
+        try {
+          bridge.newKin(JSON.stringify({name: now.name, current: now.box.value || '',
+            limit: Number(now.box.getAttribute('maxlength')) || 0}));
+        } catch (err) {}
+      }, true);
+      newKinPill = b;
+    }
+    var pill = newKinPill;
+    if (!pill.parentNode) document.body.appendChild(pill);
+    newKinFor = found.box;
+    var w = pill.offsetWidth || 130, h = pill.offsetHeight || 24;
+    var counter = counterOf(found.box), at = (counter || found.box).getBoundingClientRect();
+    // Scrolled under the sheet's footer or out of sight: no pill floating over other things.
+    var x = at.left + at.width / 2, y = counter ? at.top + at.height / 2 : at.top + 4;
+    var hit = y >= 0 && y <= innerHeight ? document.elementFromPoint(x, y) : null;
+    var anchor = counter || found.box;
+    if (!hit || !(hit === anchor || anchor.contains(hit) || hit.contains(anchor) || hit === pill)) {
+      pill.style.display = 'none';
+      return;
+    }
+    pill.style.display = '';
+    if (counter) {
+      // In the box's own title row, just left of its "0/2500" counter: never over the words.
+      pill.style.top = Math.max(0, at.top + at.height / 2 - h / 2) + 'px';
+      pill.style.left = Math.max(4, at.left - w - 10) + 'px';
+    } else {
+      // No counter found: just above the box, at its right.
+      pill.style.top = Math.max(0, at.top - h - 6) + 'px';
+      pill.style.left = Math.max(4, at.right - w) + 'px';
+    }
+  }
+
+  // The sheet scrolls under the pill: move it along right away, not at the next tick.
+  var newKinMoving = false;
+  document.addEventListener('scroll', function () {
+    if (!newKinPill || !newKinPill.parentNode || newKinMoving) return;
+    newKinMoving = true;
+    requestAnimationFrame(function () {
+      newKinMoving = false;
+      showNewKinPill();
+    });
+  }, {capture: true, passive: true});
+
+  /** Puts the backstory in the new Kin's Personality box, the way typing would. True when it could. */
+  window.__kpPutBackstory = function (text) {
+    var t = newKinFor && newKinFor.isConnected && newKinFor.offsetWidth ? newKinFor : (newKinBox() || {}).box;
+    if (!t) return false;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, String(text));
+    t.dispatchEvent(new Event('input', {bubbles: true}));
+    return true;
+  };
+
   /**
    * The phone's back button: closes what's open on the page first. A sheet (Escape, then a
    * close button, then back); the Kin's menu (its own "tap to close" on the chat card, else
@@ -1855,6 +2009,7 @@
     barsTick(cfg);
     wallpaperTile(kinId());
     tellSheet();
+    newKinTick();
     if (key !== state.cfg) {
       state.cfg = key;
       restart();

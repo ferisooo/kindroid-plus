@@ -99,6 +99,14 @@ class Slides(
             }
         }
 
+        /** "✨ Write it for me" by the Personality box of a Kin being made: its name, size and words so far. */
+        @JavascriptInterface
+        fun newKin(json: String) {
+            val said = runCatching { JSONObject(json) }.getOrNull() ?: return
+            val box = NewKin.Box(said.optString("name").take(40), said.optInt("limit"), said.optString("current").take(4000))
+            activity.runOnUiThread { if (!lock.isShowing) newKin.open(box) }
+        }
+
         /** Kindroid's video menu or the ⭐ screen: "on" (set as wallpaper), "off", or "missing" (video not found). */
         @JavascriptInterface
         fun wallpaper(what: String) {
@@ -139,7 +147,11 @@ class Slides(
     }
 
     /** ✨ New Kin: the owner's own AI asks what Kin they want and writes its backstory. */
-    private val newKin = NewKin(activity)
+    private val newKin = NewKin(activity) { text, done ->
+        val web = page
+        if (web == null) done(false)
+        else web.evaluateJavascript("window.__kpPutBackstory ? window.__kpPutBackstory(${JSONObject.quote(text)}) : false") { done(it == "true") }
+    }
 
     /** Runs [js] on the page you see, and hands its answer (JSON) to [done]. */
     private fun onPage(js: String, done: (String?) -> Unit) {
