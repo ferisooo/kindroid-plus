@@ -226,12 +226,12 @@ page's storage, cookies, WebStorage, all prefs and my pictures, then recreates
 
 The owner picks Claude, ChatGPT, Gemini, Grok or DeepSeek and pastes a key
 (prefs "ai", app-only storage, allowBackup off; checked by listing models,
-which costs nothing). Buttons float over Kindroid's boxes (added to
+which costs nothing). "💬 What to say?" floats above the message box (added to
 `document.body`, not inside React's elements; pointer-events auto and
-stopPropagation so a modal sheet doesn't close or swallow the tap; with a sheet
-open only its own boxes get one): "✨ Ideas" on the scene box and the Kin's
-settings (`FIELDS_BY_ID`, limit from the box's own maxlength), "💬 What to
-say?" above the message box. The context (`ideaContext`: Kin name, the box's
+stopPropagation so a modal sheet doesn't close or swallow the tap; none while a
+sheet is open). The "✨ Ideas" pills that sat on the scene box and the Kin's
+settings boxes are gone (owner's ask, build 29); scene ideas still come from the
+🖼 pop-up, field ideas (`FIELDS_BY_ID`) have no button now. The context (`ideaContext`: Kin name, the box's
 text, last 6 or 10 messages, the Kin's other settings) goes to `Ideas.kt`:
 scene → one scene ≤ 150 chars; field → the whole box text (improved if it had
 some, paragraphs kept, ≤ 90% of the limit); reply → three replies to tap. "Use
@@ -244,10 +244,7 @@ tries came out nearly the same (build 8). DeepSeek also gets temperature 1.3
 settings). The Kin's name is the innermost visible `…_name` in the header
 (an outer one read the name twice).
 
-Fixed after the PC session's build 10 and 15 tests: the ✨ pill covered text in
-big boxes (padding-bottom didn't help in a box that scrolls), so it now sits in
-the box's own title row, just left of its "N/2500" counter (`counterOf`), small
-(12 px); with no counter, just under the box. The 🖼 button also hides
+Fixed after the PC session's build 10 and 15 tests: the 🖼 button also hides
 while the Kin's menu has the chat card peeked aside (`[class*="_card-peeked"]`,
 `bridge.cover`; back there is left as Kindroid has it); "Remove key" only shows
 when a key is saved. While the Kin's menu is open (chat card peeked), the

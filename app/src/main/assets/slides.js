@@ -1762,11 +1762,11 @@
     if (el.textContent !== css) el.textContent = css;
   }
 
-  // ---- ✨ Idea buttons on Kindroid's text boxes ----
+  // ---- AI ideas for Kindroid's text boxes ----
   // From kindroid.ai's code: every box is a React-controlled <textarea> (so text goes in with
   // the native value setter + an "input" event), and nothing saves until the owner taps
-  // Kindroid's own Save. The buttons float over the boxes from the end of the page, never
-  // inside React's own elements.
+  // Kindroid's own Save. The 💬 button floats over the message box from the end of the page,
+  // never inside React's own elements.
   // - The scene: the "Set the scene" sheet's textarea (maxlength 160, "location, attire…"),
   //   its "Suggested scene" one, or #kin-scene-v2 in the Kin's settings.
   // - The Kin's settings ("Personality" tab): textareas with these ids; the limit is the
@@ -1866,8 +1866,7 @@
     var b = document.createElement('button');
     b.type = 'button';
     b.setAttribute('data-kp-ideas', kind);
-    if (kind === 'scene') b.id = 'kp-ideas';
-    b.textContent = kind === 'reply' ? '💬 What to say?' : '✨ Ideas';
+    b.textContent = '💬 What to say?';
     // pointer-events:auto: a sheet that's open may turn taps off on the rest of the page.
     b.style.cssText = 'position:fixed;z-index:2147483000;pointer-events:auto;padding:6px 12px;border-radius:999px;' +
       'border:1px solid rgba(255,111,165,.7);background:rgba(40,20,32,.92);color:#fff;font:600 13px system-ui,sans-serif;' +
@@ -1879,17 +1878,20 @@
     return b;
   }
 
-  /** One button per visible box: on the box's bottom-right corner, or above the message box. */
+  /**
+   * The 💬 button above the message box. The ✨ Ideas pills on the scene box and the Kin's
+   * settings are gone (the owner asked, build 29); "Write a scene ✨" in the 🖼 pop-up stays.
+   */
   function showIdeasButtons() {
-    var boxes = visibleBoxes(null).filter(function (t) { return boxKind(t); });
+    var boxes = visibleBoxes('reply');
     // A box that's under an open sheet (the message box behind the scene sheet) gets none.
     var sheet = sheetOpen();
     if (sheet) boxes = boxes.filter(function (t) { return sheet.contains(t); });
     // The bars slid away: so does the 💬 pill that sits on the message box.
-    if (bars.away) boxes = boxes.filter(function (t) { return boxKind(t) !== 'reply'; });
+    if (bars.away) boxes = [];
     var keep = [];
     boxes.forEach(function (box) {
-      var kind = boxKind(box), entry = null;
+      var kind = 'reply', entry = null;
       for (var i = 0; i < ideaPool.length; i++) if (ideaPool[i].box === box) entry = ideaPool[i];
       if (!entry) {
         var button = ideaButton(kind);
@@ -1902,50 +1904,16 @@
         }, true);
         document.body.appendChild(button);
       }
-      var r = box.getBoundingClientRect(), b = entry.button, w = b.offsetWidth || 90, h = b.offsetHeight || 30;
+      var r = box.getBoundingClientRect(), b = entry.button;
       b.style.display = '';
-      var counter = kind === 'reply' ? null : counterOf(box);
-      if (kind === 'reply') {
-        b.style.top = Math.max(0, r.top - 40) + 'px';
-        b.style.left = Math.max(4, r.right - (b.offsetWidth || 130)) + 'px';
-      } else if (counter) {
-        // In the box's own title row, just left of its "N/2500" counter: never over the words,
-        // even in a long box that scrolls (the PC session saw it covering text there). Small,
-        // to fit the row.
-        if (b.style.fontSize !== '12px') {
-          b.style.fontSize = '12px';
-          b.style.padding = '3px 10px';
-          w = b.offsetWidth || 70;
-          h = b.offsetHeight || 22;
-        }
-        var c = counter.getBoundingClientRect();
-        b.style.top = Math.max(0, c.top + c.height / 2 - h / 2) + 'px';
-        b.style.left = Math.max(0, c.left - w - 10) + 'px';
-      } else {
-        // No counter found: just under the box, at its right.
-        b.style.top = Math.max(0, r.bottom + 6) + 'px';
-        b.style.left = Math.max(0, r.right - w) + 'px';
-      }
+      b.style.top = Math.max(0, r.top - 40) + 'px';
+      b.style.left = Math.max(4, r.right - (b.offsetWidth || 130)) + 'px';
       keep.push(entry);
     });
     ideaPool.forEach(function (entry) {
       if (keep.indexOf(entry) < 0 && entry.button.parentNode) entry.button.parentNode.removeChild(entry.button);
     });
     ideaPool = keep;
-  }
-
-  /** The box's "N/2500" character counter (Kindroid shows one in each box's title row), or null. */
-  function counterOf(box) {
-    var card = box.parentElement;
-    for (var up = 0; card && up < 4; up++, card = card.parentElement) {
-      var all = card.querySelectorAll('span, div, p, small');
-      for (var i = 0; i < all.length; i++) {
-        var el = all[i];
-        if (el.children.length || el.contains(box)) continue;
-        if (/^\s*\d+\s*\/\s*\d+\s*$/.test(el.textContent || '') && el.getBoundingClientRect().width > 0) return el;
-      }
-    }
-    return null;
   }
 
   /**
