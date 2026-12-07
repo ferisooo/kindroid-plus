@@ -70,7 +70,7 @@ class MainActivity : Activity() {
         root = FrameLayout(this).apply { setBackgroundColor(BACKGROUND) }
         // Nobody with a cable can look inside the logged-in page (phones for app makers still allow it).
         WebView.setWebContentsDebuggingEnabled(false)
-        // The AI ideas are gone (build 29): forget an AI key saved back then.
+        // The AI ideas are gone: forget an AI key saved back then.
         getSharedPreferences("ai", MODE_PRIVATE).edit().clear().apply()
         myPictures = MyPictures(this) { intent, code -> launchForResult(intent, code) }
         lock = Lock(this, root) { startOver() }
