@@ -99,13 +99,6 @@ class Slides(
             }
         }
 
-        /** A ✨ button on one of Kindroid's boxes: what the page knows about the box and the chat. */
-        @JavascriptInterface
-        fun ideas(json: String) {
-            val context = runCatching { JSONObject(json) }.getOrNull()
-            activity.runOnUiThread { if (!lock.isShowing) ideas.open(context) }
-        }
-
         /** Kindroid's video menu or the ⭐ screen: "on" (set as wallpaper), "off", or "missing" (video not found). */
         @JavascriptInterface
         fun wallpaper(what: String) {
@@ -137,34 +130,12 @@ class Slides(
         }
     }
 
-    /** The page you see (the last one attached), for putting a scene idea in its box. */
+    /** The page you see (the last one attached). */
     private var page: WebView? = null
 
     fun attach(web: WebView) {
         page = web
         web.addJavascriptInterface(Bridge(), bridgeName)
-    }
-
-    /** ✨ Ideas: the owner's own AI writes for Kindroid's boxes; "Use it" fills the box of that kind. */
-    val ideas = Ideas(activity) { text, kind, done ->
-        val web = page
-        if (web == null) done(false)
-        else web.evaluateJavascript("window.__kpPut ? window.__kpPut(${JSONObject.quote(text)}, ${JSONObject.quote(kind)}) : false") { done(it == "true") }
-    }
-
-    /** Opens [kind] ideas from the menu, with what the page knows about the chat (if it's a chat). */
-    private fun openIdeasFromMenu(kind: String) {
-        val web = page
-        if (web == null) {
-            ideas.open(JSONObject().put("kind", kind))
-            return
-        }
-        web.evaluateJavascript("window.__kpContext ? window.__kpContext(${JSONObject.quote(kind)}) : null") { result ->
-            // The page's answer comes as JSON: a quoted string holding the context's JSON.
-            val context = runCatching { org.json.JSONArray("[$result]").getString(0) }.getOrNull()
-                ?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject().put("kind", kind)
-            ideas.open(context)
-        }
     }
 
     /** Runs [js] on the page you see, and hands its answer (JSON) to [done]. */
@@ -417,16 +388,6 @@ class Slides(
                     if (it == 0) myPictures.pick() else myPictures.manage()
                 }
             },
-            tile("✨ AI ideas", { ideas.provider?.label?.substringBefore(" (") ?: "Set up" }) { v ->
-                menu(v, listOf("✨ Write a scene…" to false, "💬 What should I say?…" to false, "Your AI and key…" to false)) {
-                    close()
-                    when (it) {
-                        0 -> openIdeasFromMenu("scene")
-                        1 -> openIdeasFromMenu("reply")
-                        else -> ideas.setUp()
-                    }
-                }
-            },
             tile("Bars", { barsLabel() }) { chooseBars() },
             tile("🔒 Lock", { lock.kind?.let { if (it == Lock.Kind.PATTERN) "Pattern" else it.label } ?: "Off" }) {
                 close()
@@ -437,6 +398,8 @@ class Slides(
             box.addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 row.forEach { addView(it, LinearLayout.LayoutParams(0, dp(78), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }) }
+                // A short last row keeps its tiles the same size as the rest.
+                repeat(3 - row.size) { addView(View(activity), LinearLayout.LayoutParams(0, dp(78), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }) }
             })
         }
         status()?.let { line ->

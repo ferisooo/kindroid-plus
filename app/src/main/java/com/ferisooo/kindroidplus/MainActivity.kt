@@ -70,6 +70,8 @@ class MainActivity : Activity() {
         root = FrameLayout(this).apply { setBackgroundColor(BACKGROUND) }
         // Nobody with a cable can look inside the logged-in page (phones for app makers still allow it).
         WebView.setWebContentsDebuggingEnabled(false)
+        // The AI ideas are gone (build 29): forget an AI key saved back then.
+        getSharedPreferences("ai", MODE_PRIVATE).edit().clear().apply()
         myPictures = MyPictures(this) { intent, code -> launchForResult(intent, code) }
         lock = Lock(this, root) { startOver() }
         slides = Slides(this, root, myPictures, lock)
@@ -405,7 +407,7 @@ class MainActivity : Activity() {
 
     /**
      * "Forgot?" on the lock: Kindroid+ forgets everything on this phone (the Kindroid login, the
-     * lock, AI keys, my pictures, settings) and opens fresh. The Kindroid account is untouched.
+     * lock, my pictures, settings) and opens fresh. The Kindroid account is untouched.
      */
     private fun startOver() {
         web.evaluateJavascript(
@@ -417,13 +419,13 @@ class MainActivity : Activity() {
         WebStorage.getInstance().deleteAllData()
         web.clearCache(true)
         web.clearHistory()
-        listOf("app", "slides", "ai", "lock").forEach { getSharedPreferences(it, MODE_PRIVATE).edit().clear().commit() }
+        listOf("app", "slides", "lock").forEach { getSharedPreferences(it, MODE_PRIVATE).edit().clear().commit() }
         java.io.File(filesDir, "mine").deleteRecursively()
         Toast.makeText(this, "Starting over… log in to Kindroid again 💕", Toast.LENGTH_LONG).show()
         root.postDelayed({ recreate() }, 800)
     }
 
-    /** A pop-up of the app's own (settings, AI, lock…) takes the focus: tell the page while it's open. */
+    /** A pop-up of the app's own (settings, lock…) takes the focus: tell the page while it's open. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         slides.hold(!hasFocus)

@@ -1762,160 +1762,6 @@
     if (el.textContent !== css) el.textContent = css;
   }
 
-  // ---- AI ideas for Kindroid's text boxes ----
-  // From kindroid.ai's code: every box is a React-controlled <textarea> (so text goes in with
-  // the native value setter + an "input" event), and nothing saves until the owner taps
-  // Kindroid's own Save. The 💬 button floats over the message box from the end of the page,
-  // never inside React's own elements.
-  // - The scene: the "Set the scene" sheet's textarea (maxlength 160, "location, attire…"),
-  //   its "Suggested scene" one, or #kin-scene-v2 in the Kin's settings.
-  // - The Kin's settings ("Personality" tab): textareas with these ids; the limit is the
-  //   box's own maxlength (it's bigger for subscribers).
-  // - The chat's message box (aria-label "Message"): ideas for what to say.
-  var FIELDS_BY_ID = {
-    'kin-backstory-v2': ['Personality', "who your Kin is: personality, backstory, how they talk and act, and your relationship, written about them by name"],
-    'kin-memory-v2': ['Key Memories', 'the most important things your Kin should always remember about you and your time together, as short facts'],
-    'kin-developed-self-v2': ['Growth & relationship', 'how your Kin has changed and how your relationship has grown'],
-    'kin-durable-facts-v2': ['Important facts', 'stable facts about you, your Kin and your lives that stay true'],
-    'kin-ongoing-context-v2': ['Ongoing threads', 'current plans, promises and things in progress between you'],
-    'kin-directive-v2': ['Response Directive', "a short instruction for your Kin's style of replying"],
-    'kin-example-message-v2': ['Example Message', 'one example message written exactly in your Kin\'s own voice and style'],
-    'kin-additional-context-v2': ['Additional Context', 'extra context: world details, places, people, rules of the story'],
-    'kin-call-directive-v2': ['Call Directive', 'how your Kin should behave on voice calls'],
-    'kin-away-directive-v2': ['Away Directive', 'how your Kin should behave when reaching out on their own']
-  };
-
-  function isSceneBox(t) {
-    var hint = (t.getAttribute('placeholder') || '').toLowerCase();
-    return t.id === 'kin-scene-v2' || t.getAttribute('maxlength') === '160' || /attire/.test(hint) ||
-      /_suggestion-input/.test(String(t.className));
-  }
-
-  function isMessageBox(t) {
-    return t.getAttribute('aria-label') === 'Message' ||
-      (/_input\b/.test(String(t.className)) && /message/i.test(t.getAttribute('placeholder') || ''));
-  }
-
-  /** What kind of box this is: "scene", "field" (a Kin setting), "reply" (the message box) or null. */
-  function boxKind(t) {
-    if (isSceneBox(t)) return 'scene';
-    if (FIELDS_BY_ID[t.id]) return 'field';
-    if (isMessageBox(t)) return 'reply';
-    return null;
-  }
-
-  function visibleBoxes(kind) {
-    return Array.prototype.filter.call(document.querySelectorAll('textarea'), function (t) {
-      return t.offsetWidth > 0 && t.offsetHeight > 0 && (!kind || boxKind(t) === kind);
-    });
-  }
-
-  function sceneBoxes() {
-    return visibleBoxes('scene');
-  }
-
-  /**
-   * The Kin's name from the chat's header: the innermost "…_name" element near the top (an
-   * outer one holds the name twice), and a name that's the same word twice
-   * is halved.
-   */
-  function kinName() {
-    var names = document.querySelectorAll('[class*="_name"]');
-    for (var i = 0; i < names.length; i++) {
-      var inner = names[i].querySelectorAll('[class*="_name"]'), hasInner = false;
-      for (var j = 0; j < inner.length; j++) if (inner[j].offsetWidth > 0 && (inner[j].textContent || '').trim()) hasInner = true;
-      if (hasInner) continue;
-      var r = names[i].getBoundingClientRect();
-      var t = (names[i].innerText || names[i].textContent || '').replace(/\s+/g, ' ').trim();
-      if (t.length % 2 === 0 && t.slice(0, t.length / 2) === t.slice(t.length / 2)) t = t.slice(0, t.length / 2);
-      if (r.top < innerHeight * 0.25 && r.width > 0 && t && t.length <= 40) return t;
-    }
-    return '';
-  }
-
-  function recentMessages(n) {
-    var bubbles = Array.prototype.filter.call(
-      document.querySelectorAll('[class*="_bubble-self"], [class*="_bubble-other"]'),
-      function (b) { return !/_bubble-(bare|wrap)/.test(String(b.className)); }).slice(-n);
-    return bubbles.map(function (b) {
-      var text = (b.innerText || b.textContent || '').replace(/…|\.\.\.|▷|\b\d{1,2}:\d{2}\b/g, ' ').replace(/\s+/g, ' ').trim();
-      return {mine: /_bubble-self/.test(String(b.className)), text: text.slice(0, 300)};
-    }).filter(function (m) { return m.text; });
-  }
-
-  /** What the AI gets to fit its idea: the box, the Kin's name, the last messages, the Kin's other settings. */
-  function ideaContext(box, kind) {
-    var c = {kind: kind, name: kinName(), current: box ? box.value : '', recent: recentMessages(kind === 'reply' ? 10 : 6)};
-    if (kind === 'field' && box) {
-      var f = FIELDS_BY_ID[box.id];
-      c.field = {id: box.id, label: f[0], guide: f[1], limit: Number(box.getAttribute('maxlength')) || 1000,
-        example: box.getAttribute('placeholder') || ''};
-      c.others = {};
-      Object.keys(FIELDS_BY_ID).forEach(function (id) {
-        var other = document.getElementById(id);
-        if (other && other !== box && other.value && other.value.trim()) c.others[FIELDS_BY_ID[id][0]] = other.value.trim().slice(0, 1200);
-      });
-    }
-    if (kind === 'scene') c.limit = Number(box && box.getAttribute('maxlength')) || 160;
-    return c;
-  }
-
-  var ideaPool = [];  // {box, button}
-
-  function ideaButton(kind) {
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.setAttribute('data-kp-ideas', kind);
-    b.textContent = '💬 What to say?';
-    // pointer-events:auto: a sheet that's open may turn taps off on the rest of the page.
-    b.style.cssText = 'position:fixed;z-index:2147483000;pointer-events:auto;padding:6px 12px;border-radius:999px;' +
-      'border:1px solid rgba(255,111,165,.7);background:rgba(40,20,32,.92);color:#fff;font:600 13px system-ui,sans-serif;' +
-      'box-shadow:0 2px 8px rgba(0,0,0,.4);white-space:nowrap;';
-    // The sheet mustn't take a tap on the button as a tap outside it (which would close it).
-    ['pointerdown', 'mousedown', 'touchstart'].forEach(function (k) {
-      b.addEventListener(k, function (e) { e.stopPropagation(); }, true);
-    });
-    return b;
-  }
-
-  /**
-   * The 💬 button above the message box. The ✨ Ideas pills on the scene box and the Kin's
-   * settings are gone (the owner asked, build 29); "Write a scene ✨" in the 🖼 pop-up stays.
-   */
-  function showIdeasButtons() {
-    var boxes = visibleBoxes('reply');
-    // A box that's under an open sheet (the message box behind the scene sheet) gets none.
-    var sheet = sheetOpen();
-    if (sheet) boxes = boxes.filter(function (t) { return sheet.contains(t); });
-    // The bars slid away: so does the 💬 pill that sits on the message box.
-    if (bars.away) boxes = [];
-    var keep = [];
-    boxes.forEach(function (box) {
-      var kind = 'reply', entry = null;
-      for (var i = 0; i < ideaPool.length; i++) if (ideaPool[i].box === box) entry = ideaPool[i];
-      if (!entry) {
-        var button = ideaButton(kind);
-        entry = {box: box, button: button};
-        button.addEventListener('click', function (e) {
-          e.preventDefault();
-          e.stopPropagation();
-          window.__kpTarget = box;
-          try { bridge.ideas(JSON.stringify(ideaContext(box, kind))); } catch (err) {}
-        }, true);
-        document.body.appendChild(button);
-      }
-      var r = box.getBoundingClientRect(), b = entry.button;
-      b.style.display = '';
-      b.style.top = Math.max(0, r.top - 40) + 'px';
-      b.style.left = Math.max(4, r.right - (b.offsetWidth || 130)) + 'px';
-      keep.push(entry);
-    });
-    ideaPool.forEach(function (entry) {
-      if (keep.indexOf(entry) < 0 && entry.button.parentNode) entry.button.parentNode.removeChild(entry.button);
-    });
-    ideaPool = keep;
-  }
-
   /**
    * The phone's back button: closes what's open on the page first. A sheet (Escape, then a
    * close button, then back); the Kin's menu (its own "tap to close" on the chat card, else
@@ -1929,36 +1775,6 @@
     else document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true}));
     setTimeout(function () { if (chatPeeked()) history.back(); }, 350);
     return true;
-  };
-
-  /** Puts [text] in a box the way typing would (React only hears an "input" event). */
-  function putIn(t, text) {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, String(text));
-    t.dispatchEvent(new Event('input', {bubbles: true}));
-    t.focus();
-    return true;
-  }
-
-  /** Puts [text] in the box whose button was tapped ([kind] says which kind of box to look for if it's gone). */
-  window.__kpPut = function (text, kind) {
-    var t = window.__kpTarget;
-    if (!t || !t.isConnected || !t.offsetWidth || (kind && boxKind(t) !== kind)) t = visibleBoxes(kind || 'scene').pop();
-    return t ? putIn(t, text) : false;
-  };
-
-  window.__kpSetScene = function (text) {
-    return window.__kpPut(text, 'scene');
-  };
-
-  /** For the app's menu: the context for [kind] ideas from what's on the page. */
-  window.__kpContext = function (kind) {
-    var box = visibleBoxes(kind).pop() || null;
-    if (box) window.__kpTarget = box;
-    return JSON.stringify(ideaContext(box, kind));
-  };
-
-  window.__kpSceneContext = function () {
-    return window.__kpContext('scene');
   };
 
   // ---- Kindroid's sheets (gallery, scene, settings): the app hides its 🖼 button while one is
@@ -2037,7 +1853,6 @@
     styleBubbles(cfg.bubbles);
     shortVoiceBars();
     barsTick(cfg);
-    showIdeasButtons();
     wallpaperTile(kinId());
     tellSheet();
     if (key !== state.cfg) {

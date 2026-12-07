@@ -11,8 +11,7 @@ chat background (the selfie slideshow).
   pop-ups, uploads, offline note, fast reopen, singleTask, lock timing, start
   over), `Slides.kt` (the 🖼 button and "Kindroid+ 💕" pop-up; the page
   bridge; the hidden gallery pass), `Lock.kt` (app lock), `MyPictures.kt`
-  (own pictures), `Ai.kt` and `Ideas.kt` (✨ ideas with the owner's own AI key),
-  and `assets/slides.js` (everything on the page).
+  (own pictures), and `assets/slides.js` (everything on the page).
 - Kindroid's real site is **kindroid.ai** (the owner said kindroid.com; both
   are kept in the app). Login is by email code; "Sign in with Google" is
   blocked by Google inside apps.
@@ -222,32 +221,18 @@ recent-apps picture is hidden (Android 13+). "Forgot?" = start over: clears the
 page's storage, cookies, WebStorage, all prefs and my pictures, then recreates
 (the Kindroid account is untouched; log in again).
 
-## ✨ Ideas (owner's own AI key)
+## ✨ AI ideas: taken out (Dec 2026)
 
-The owner picks Claude, ChatGPT, Gemini, Grok or DeepSeek and pastes a key
-(prefs "ai", app-only storage, allowBackup off; checked by listing models,
-which costs nothing). "💬 What to say?" floats above the message box (added to
-`document.body`, not inside React's elements; pointer-events auto and
-stopPropagation so a modal sheet doesn't close or swallow the tap; none while a
-sheet is open). The "✨ Ideas" pills that sat on the scene box and the Kin's
-settings boxes are gone (owner's ask, build 29); scene ideas still come from the
-🖼 pop-up, field ideas (`FIELDS_BY_ID`) have no button now. The context (`ideaContext`: Kin name, the box's
-text, last 6 or 10 messages, the Kin's other settings) goes to `Ideas.kt`:
-scene → one scene ≤ 150 chars; field → the whole box text (improved if it had
-some, paragraphs kept, ≤ 90% of the limit); reply → three replies to tap. "Use
-it" fills the box (`__kpPut(text, kind)`); Kindroid's Save / Send still decide.
-Also from the 🖼 pop-up ("Write a scene ✨", "AI: …").
-"Again" adds what it already wrote in that pop-up (`Ideas.avoid`, the last 4,
-or 9 replies) and asks for something clearly different: on DeepSeek the four
-tries came out nearly the same (build 8). DeepSeek also gets temperature 1.3
-(only DeepSeek: OpenAI's newer models, Gemini 3.6+ and Claude refuse sampling
-settings). The Kin's name is the innermost visible `…_name` in the header
-(an outer one read the name twice).
+The owner's-own-AI-key ideas (`Ai.kt`, `Ideas.kt`, the ✨ Ideas pills on the
+scene and Kin settings boxes, "💬 What to say?" over the message box, the
+✨ AI ideas tile) were all removed at the owner's ask; a saved key (prefs "ai")
+is cleared at start. They're in git history if wanted back.
 
-Fixed after the PC session's build 10 and 15 tests: the 🖼 button also hides
+## While the Kin's menu is open
+
+From the PC session's build 10 and 15 tests: the 🖼 button also hides
 while the Kin's menu has the chat card peeked aside (`[class*="_card-peeked"]`,
-`bridge.cover`; back there is left as Kindroid has it); "Remove key" only shows
-when a key is saved. While the Kin's menu is open (chat card peeked), the
+`bridge.cover`; back there is left as Kindroid has it). While the Kin's menu is open (chat card peeked), the
 slideshow box turns plain dark (`darkenForMenu`: Kindroid's black, pictures
 hidden, videos paused, no new slides): the owner's screenshot showed the menu's
 words unreadable over a selfie. The PC session's emulator lost its Kindroid login after
@@ -256,8 +241,9 @@ everything (other site data was still there), so the cause wasn't found here.
 
 ## The chat's bars (Bars tile: Slim / Clear / Hide, all on by default)
 
-The 🖼 pop-up is a 3 by 3 grid of same-size tiles (`tile`, `menu`): Order,
-Speed, Boxes / Show, ⭐ Favorites, 📱 Pictures / ✨ AI ideas, Bars, 🔒 Lock.
+The 🖼 pop-up is a grid of same-size tiles, 3 a row (`tile`, `menu`; a short
+last row is padded): Order, Speed, Boxes / Show, ⭐ Favorites, 📱 Pictures /
+Bars, 🔒 Lock.
 From kindroid.ai (mapped and tried live by the PC session): top
 `…_header-overlay > header.…_row-wallpaper` (dark glass, 44 px buttons), bottom
 `…_input-overlay > …_wrapper-wallpaper > …_bar` (Message box, + / wand / mic,
@@ -279,8 +265,8 @@ buttons, grab handle, "Chatting as") keep their look. Once a second; Clear off t
 in the Message box, `kb-open`, composer data-attributes), recording, a reply
 coming (button labels), attachments, a sheet or the Kin's menu; a new message
 brings them back; while away a tap brings them back and is swallowed (it
-doesn't open a message), a scroll leaves them away; the 💬 pill and the 🖼
-button hide with them.
+doesn't open a message), a scroll leaves them away; the 🖼 button hides
+with them.
 
 Back (`__kpBack`, from `Slides.back`): closes a sheet (`__kpCloseSheet`) or the
 Kin's menu (its own `…_card-tap-close` on the peeked chat card, else Escape,
@@ -297,15 +283,6 @@ Kindroid's voice player (module eArjsW_: `…_card` in a `…_voice-drawer` with
 fills the bubble; bars are counted from the waveform's width (ResizeObserver,
 width/6). `<style id="kp-voice">` fixes the waveform at 140 px (the card stops
 growing); seeking uses the slider's own size. Always on.
-`Ai.kt`: plain HttpURLConnection, never through the page. Claude: Messages API,
-`claude-opus-5-5`, effort low, `fallbacks: "default"` with beta
-`server-side-fallback-2026-07-01`, anthropic-version 2026-10-21, refusal →
-plain words. ChatGPT / Grok / DeepSeek: chat completions (no temperature or
-token limits). Gemini: generateContent with `x-goog-api-key`, thoughts left
-out. For the non-Claude ones the model is picked from the key's own model list
-(`pickModel`: newest general one), remembered, and picked again if it goes
-away; a typed model is never swapped. Tested on the JVM against pretend
-servers (request shapes, picking, errors), not against the real companies.
 
 ## Building
 
