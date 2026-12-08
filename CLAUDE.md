@@ -258,20 +258,26 @@ checked by listing models, which costs nothing). One pop-up, three stages:
 
 Each step is one stateless call: `prompt` sends the wish, every question and
 answer so far, and what's asked for now; the AI answers `QUESTIONS` ("Q:" lines
-with "- " example answers) or `BACKSTORY` + the text, read by `parse` (forgiving
-about bold marks, numbers, code fences, a missing heading). The AI must know
-before writing: name / age (adult) / gender or kind of being, what they do, 3+
-traits, how they talk, the relationship and what the Kin calls the owner, a
-quirk or two.
+with "- " example answers) or `PERSONALITY` + the text (not "BACKSTORY": that's
+one of the text's own sections), read by `parse` (forgiving about bold marks,
+numbers, code fences, a missing heading). The AI must know before writing: name,
+gender and kind of being (age if human-like, always adult), looks, origin and
+how they came together, 3+ traits and how they talk, what they are to the owner
+now and what the Kin calls them, and their limit.
 
-**Format for Kindroid's Ember model** (`SYSTEM`; from Kindroid's help center,
-"Ember LLM Guide" and "Customizing personality", read only as search summaries
-because kindroid.ai is blocked in the sandbox, plus the community's usual
-advice): core identity only (who the Kin is, how they speak, key traits, the
-relationship; lore belongs in Journal entries), third person present tense,
-flowing prose in 3-5 short paragraphs, traits shown as behaviour, positive
-wording (what the Kin IS), no heavy trauma, 1,300-1,900 characters (the box
-holds 2,000, or 2,500 for subscribers; `tidy` cuts at a sentence under 2,000).
+**The owner's format** (build 32, their "Lexa" example is in `SYSTEM` word for
+word, for shape and voice only):
+`Name:` / `Gender:` (their words: girl, boy…) / `Appearance:` lines, then
+paragraphs `Backstory:` (who the Kin is to the owner now, what they want),
+`Origin:` (short), `Who she is:` and `Her limit:` (one thing the Kin can't do,
+feel or be, said plainly; labels follow the Kin's pronoun: he / His, they /
+Their). Writing rules from Kindroid's help center for its Ember model ("Ember
+LLM Guide", "Customizing personality", read only as search summaries because
+kindroid.ai is blocked in the sandbox) plus the community's usual advice: core
+identity, third person present tense, traits shown as behaviour, what the Kin IS
+rather than isn't (except the limit), no heavy trauma, 1,300-1,900 characters
+(the box holds 2,000, or 2,500 for subscribers; `tidy` cuts at a sentence under
+the box's size). Build 30-31 wrote plain paragraphs without labels.
 
 The earlier AI ideas (✨ Ideas pills on the scene and Kin settings boxes,
 "💬 What to say?" over the message box, `Ideas.kt`) were removed at the owner's
@@ -287,8 +293,9 @@ thoughts left out. For the non-Claude ones the model is picked from the key's
 own model list (`pickModel`: newest general one), remembered, and picked again
 if it goes away; a typed model is never swapped.
 Tested on the JVM (`parse`, `tidy`, `prompt`) and with stand-in Claude models
-given the real prompts (a vague wish got 4 questions with 3 answers each, then
-one about quirks, then a 1,674-character backstory in the format); the pill in
+given the real prompts (a vague wish got 4 questions with 3 answers each; with
+the answers in, a 1,364-character text in the owner's format, "Who he is" / "His
+limit" for a boy); the pill in
 headless Chromium on a pretend "Craft stella's personality" sheet (place, tap,
 filling the box, scrolling, not in a Kin's settings). Not against a real key or
 the real site, and the pop-up itself only on the phone.

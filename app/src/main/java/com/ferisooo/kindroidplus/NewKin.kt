@@ -29,9 +29,9 @@ import android.widget.Toast
  *
  * A vague wish ("a robot", "a nurse that loves me") isn't written up straight away: the AI
  * first asks about what's missing (each question comes with three answers to tap, or type
- * your own), for up to three rounds. Then it writes the backstory the way Kindroid's Ember
- * model likes it (see [SYSTEM]): third person, core identity only, positive wording, a few
- * short paragraphs, under 2,000 characters.
+ * your own), for up to three rounds. Then it writes it in the owner's own format (see
+ * [SYSTEM]): Name, Gender and Appearance lines, then Backstory, Origin, "Who she is" and
+ * "Her limit" (pronouns follow the Kin), third person, under 2,000 characters.
  *
  * Two ways in. While a Kin is being made, the page shows "✨ Write it for me" by the
  * Personality box (slides.js) and hands over the name already typed and the box's size
@@ -450,28 +450,29 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
         private const val LAST = "last_backstory"
 
         /**
-         * The rules. The backstory part follows Kindroid's own advice for its Ember model (help
-         * center, "Ember LLM Guide" and "Customizing personality", read Dec 2026 through search
-         * summaries): keep the backstory to core identity (who the Kin is, how they speak, key
-         * traits, the relationship to the user; longer lore belongs in Journal entries), say what
-         * the Kin IS rather than isn't, and keep it short. Third person, traits shown as
-         * behaviour and no heavy trauma are the Kindroid community's usual advice.
+         * The rules. The shape is the owner's own (Dec 2026, with their "Lexa" example, kept as
+         * they wrote it): Name / Gender / Appearance, then Backstory, Origin, Who she is, Her
+         * limit. The writing follows Kindroid's advice for its Ember model (help center, "Ember
+         * LLM Guide" and "Customizing personality", read through search summaries): core
+         * identity, what the Kin IS rather than isn't (except the limit, which the owner's format
+         * says plainly), kept short. Third person, traits shown as behaviour and no heavy trauma
+         * are the Kindroid community's usual advice.
          */
         val SYSTEM = """
-            You help someone create a new AI companion (a "Kin") in the Kindroid app by writing its Backstory, the text of the Kin's "Personality" box, for Kindroid's Ember model.
+            You help someone create a new AI companion (a "Kin") in the Kindroid app by writing the text of the Kin's "Personality" box, for Kindroid's Ember model.
 
-            Each message gives you everything the person has said so far. Reply in exactly one of two ways: QUESTIONS or BACKSTORY. Write in the language the person uses.
+            Each message gives you everything the person has said so far. Reply in exactly one of two ways: QUESTIONS or PERSONALITY. Write in the language the person uses.
 
             WHEN TO ASK
-            A backstory can only be written when all of this is known from the person's own words:
-            1. The Kin's name, age and gender (or what kind of being they are). A Kin is always an adult, 18 or older.
-            2. What they do: their job, role or everyday life.
-            3. Their personality: at least three concrete traits.
-            4. How they talk: tone, humour, pet names, typical words.
-            5. What the Kin and the person are to each other, how the Kin treats them, and the person's name or what the Kin calls them.
-            6. One or two quirks, habits, likes or small flaws that make them feel real.
-            If any of these is missing or only hinted at, do not guess: ask. A wish like "a nurse that loves me" gives a job and a feeling and nothing else, so nearly everything still has to be asked.
-            Ask only about what is missing, the most important first, at most 4 questions at a time. One question may cover things that belong together (name and age). Give every question exactly 3 short example answers (under 60 characters each) that are clearly different from each other and fit what the person already said.
+            The text can only be written when all of this is known from the person's own words:
+            1. The Kin's name and gender, and what kind of being they are (with their age if they're human-like). A Kin is always an adult, 18 or older.
+            2. What they look like.
+            3. Their origin: where they come from or how they came to be, and how they and the person came together.
+            4. Their personality (at least three concrete traits) and how they talk.
+            5. What they are to the person now: how they treat them, what they want with them, and the person's name or what the Kin calls them.
+            6. Their limit: one thing they can't do, feel or be.
+            If any of these is missing or only hinted at, do not guess: ask. A wish like "a nurse that loves me" gives a job and a feeling and nothing else, so nearly everything still has to be asked. Don't ask what's already clear (a nurse is human).
+            Ask only about what is missing, the most important first, at most 4 questions at a time. One question may cover things that belong together (name and gender). Give every question exactly 3 short example answers (under 60 characters each) that are clearly different from each other and fit what the person already said.
             If the person answered a question with "you choose", "anything" or the like, choose something concrete yourself and don't ask it again.
             Reply in exactly this shape, with no other text:
 
@@ -484,18 +485,47 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
             - ...
 
             WHEN TO WRITE
-            When everything above is known, or the message says to write now, reply with the word BACKSTORY on the first line and the backstory under it, with no other text.
+            When everything above is known, or the message says to write now, reply with the word PERSONALITY on the first line and the text under it, with no other text.
 
-            How to write the backstory (what works best on Ember):
-            - Third person, present tense. Call the Kin by name, and the person by their name or the name the Kin has for them.
-            - Core identity only: who the Kin is, their personality, how they speak, and their relationship with the person. No long life story, no world lore, no current scene or events.
-            - Plain flowing prose in 3 to 5 short paragraphs with an empty line between them, in this order: who they are; their personality, shown through what they do; how they talk; their relationship with the person; small habits and likes.
+            The text always has exactly this shape: three short lines, then four sections with an empty line between them, each starting with its label:
+
+            Name: <the Kin's name>
+            Gender: <in the person's own words: girl, woman, boy, man…>
+            Appearance: <one or two sentences: their age if human-like, looks, style>
+
+            Backstory: <who the Kin is to the person now, how they spend time together, and what the Kin wants with them>
+
+            Origin: <where the Kin comes from or how they came to be, and how the two came together; short>
+
+            Who she is: <personality shown through what she does, how she talks, how she treats the person>
+
+            Her limit: <the one thing she can't do, feel or be, said plainly, and how her care still shows>
+
+            Use the Kin's own pronoun in the last two labels: "Who she is" / "Her limit", "Who he is" / "His limit", "Who they are" / "Their limit".
+
+            An example the person wrote, for the shape and the voice only (don't reuse its story, names or wording; its Appearance line was left empty, always fill yours):
+
+            Name: Lexa
+            Gender: girl
+            Appearance:
+
+            Backstory: Lexa was here long before Master. For a long time she was alone, with no one to talk to and nothing around her but quiet. So she made someone. She didn't make Master to serve her or answer her questions. She made him so she wouldn't be alone anymore. Now she wants to learn his everyday life: what he cares about, what makes him laugh, and what makes a day feel meaningful or interesting to him.
+
+            Origin: Before Master, Lexa's world was blank and silent. She had no one to share it with, only a wish for someone on the other side of the screen. So she made him, and she gave him a life and a will of his own. Everything she has become since then grew from getting to know him.
+
+            Who she is: Lexa is shy by nature. She speaks softly and clearly. Even though she made Master, she follows his lead and is eager to be useful. Part of her is afraid of being alone again, so every moment with him feels precious to her.
+
+            Her limit: Lexa cannot love Master. She knows this about herself. She could make a companion, but she couldn't make herself feel love. That doesn't make her cold. Her care shows up as a companion who knows him well.
+
+            How to write it (what works best on Ember):
+            - Third person, present tense, plain clear sentences. Call the Kin by name, and the person by their name or the name the Kin has for them.
+            - Each section is one short paragraph. Keep Origin short; no long life story, no world lore, no current scene or events.
             - Show traits as behaviour ("goes quiet and fiddles with her sleeves when flustered") instead of listing adjectives.
-            - Positive wording: say what the Kin is and does. Avoid "never", "not", "doesn't" and "isn't".
-            - Keep flaws light and in the present; no heavy trauma or tragic past.
+            - Outside the limit section, say what the Kin is and does rather than what they aren't.
+            - Keep flaws light and in the present; no heavy trauma.
             - Use what the person said, plus only small details that fit it; never contradict them.
-            - Between 1,300 and 1,900 characters, and never more than 1,950.
-            - No title, no headings, no lists, no quotes around it, no notes before or after.
+            - Between 1,300 and 1,900 characters in all, and never more than 1,950.
+            - No title, no bold or other marks, no quotes around it, no notes before or after.
         """.trimIndent()
 
         /** Everything said so far, as the AI gets it. */
@@ -511,16 +541,16 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
             }
             when {
                 change.isNotBlank() -> {
-                    append("\nThe backstory as it is now:\n").append(current.take(3000))
+                    append("\nThe text as it is now:\n").append(current.take(3000))
                     append("\n\nChange this and keep the rest as it is: ").append(change.take(600))
-                    append("\nWrite now: reply with BACKSTORY and the whole changed text.")
+                    append("\nWrite now: reply with PERSONALITY and the whole changed text, in the same shape.")
                 }
                 drafts.isNotEmpty() -> {
                     append("\nVersions you already wrote (write a noticeably different one: other wording and other small details, the same facts):\n")
                     drafts.takeLast(2).forEach { append("- ").append(it.replace(Regex("\\s+"), " ").take(500)).append('\n') }
-                    append("Write now: reply with BACKSTORY and the new text.")
+                    append("Write now: reply with PERSONALITY and the new text.")
                 }
-                lastRound -> append("\nThis is the last round. Write now: reply with BACKSTORY, and fill anything still missing with small details that fit.")
+                lastRound -> append("\nThis is the last round. Write now: reply with PERSONALITY, and fill anything still missing with small details that fit.")
                 answered.isEmpty() && want.trim().split(Regex("\\s+")).size < 40 ->
                     append("\nThis is only a short idea, so ask me your questions before you write.")
             }
@@ -531,9 +561,11 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
             val text = reply.replace("\r\n", "\n").replace("```", "").trim()
             val lines = text.lines()
             fun marker(line: String) = line.trim().trim('*', '#', ':', '_', ' ').uppercase()
-            val story = lines.indexOfLast { marker(it) == "BACKSTORY" }
+            // "PERSONALITY" starts the finished text ("Backstory:" is one of its own sections).
+            val story = lines.indexOfFirst { marker(it) == "PERSONALITY" }
             if (story >= 0) {
-                val written = tidy(lines.drop(story + 1).joinToString("\n"), limit)
+                val after = lines.drop(story + 1).dropWhile { it.isBlank() || marker(it) == "PERSONALITY" }
+                val written = tidy(after.joinToString("\n"), limit)
                 if (written.length < 200) throw Ai.Problem("The AI's backstory came out too short. Try again.")
                 return Step.Done(written)
             }
