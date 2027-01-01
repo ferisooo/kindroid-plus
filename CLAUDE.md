@@ -217,7 +217,8 @@ The owner asked for the app, its text and the messages in 3D, "no svg, shapes or
 vexes [vectors], only high quality assets". So everything in it is a rendered picture:
 Blender (Cycles) makes them with the scripts in `tools/3d`. Prefs "slides", `look3d`;
 off = exactly the flat look from before (every place asks `look.on` first).
-- **Letters** (`res/font/kp_{white,pink,grey,mint}.ttf`): fonts whose letters are
+- **Letters** (`res/font/kp_{white,pink,grey,mint,dark}.ttf`; dark is for
+  Kindroid's light pages: logging in, its light theme): fonts whose letters are
   pictures (CBDT, like colour emoji; sizes 60 and 116 px, no outlines), so text stays
   text (wraps, copies, React untouched). Latin only (Nunito ExtraBold + ▾ ✓ ⌫); other
   scripts fall back to the phone's font. The colour is the font's; `color` only counts
@@ -229,8 +230,9 @@ off = exactly the flat look from before (every place asks `look.on` first).
   own screens (`tools/3d/fonts.py … <emoji folder> <codes>`); pink and mint have none.
 - **Page** (`look3d.js`, run by `Slides.inject` after slides.js, not in the hidden
   gallery page): only adds styles `kp-3d` / `kp-3d-icons` and marks `data-kp3` (buttons:
-  pill-N by height, card-R / well-R by corner), `data-kp3w` (words: white, grey, or light /
-  dark for ones with a colour of their own, which get a raised edge instead),
+  pill-N by height, card-R / well-R by corner), `data-kp3w` (words: white, grey, or deep = the dark
+  letters, when what's under them is light; light / dark for ones with a colour of their own,
+  which get a raised edge instead),
   `data-kp3i` (icons). Boxes are `border-image`s of light and shade only
   (`assets/3d/{bubble,card,pill,well}.webp`), so they go over any colour and any "Boxes"
   choice. Kindroid's line icons are drawn once on a canvas, puffed up, lit with the
@@ -246,12 +248,13 @@ off = exactly the flat look from before (every place asks `look.on` first).
   skia-pathops pillow numpy scipy imagequant`; `surfaces.py` → `cut.py`, `letters.py` →
   `fonts.py` (each says how at the top). Inputs from npm: `@fontsource/nunito` (latin 800,
   as .ttf) and `@lobehub/fluent-emoji-3d`. Licenses: `assets/3d/LICENSES.txt`.
-- The APK went from under 1 MB to 24 MB (the emoji are 16 MB of it).
+- The APK went from under 1 MB to 26 MB (the emoji are 16 MB of it, each colour of letters 1.7 MB).
 - Tested on a pretend chat in headless Chromium (all four "Boxes" choices, sheets, the
   ⭐ screen, the New Kin pill, pictures in the page forbidden, switched off while open;
   about 8 ms a look with 600 messages at a quarter of the speed) and the app's real
-  screens drawn with Robolectric (Android 8, 13, 16; not in the project). Not against the
-  real site or on a phone.
+  screens drawn with Robolectric (Android 8, 13, 16; not in the project). The front
+  page and login page of the real kindroid.ai were checked too (no login; its rules allow
+  data: pictures). Not in a real chat or on a phone.
 
 ## 🔒 App lock (`Lock.kt`)
 
@@ -416,4 +419,5 @@ growing); seeking uses the slider's own size. Always on.
   `org.robolectric:android-all` 16-robolectric-* from Maven Central, then
   `kotlinc -jvm-target 17 -Xnullability-annotations=@android.annotation:ignore -cp android-all.jar -d out app/src/main/java/**/*.kt`.
   Resource and layout problems only show in the CI build or on the phone.
-- kindroid.ai can't be reached from the sandbox; the owner tests on the phone.
+- kindroid.ai and storage.kindroid.ai can be reached from the sandbox since Jan 2027 (the owner
+  allowed them), public pages only: the owner tests what's behind the login on the phone.

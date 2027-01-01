@@ -55,7 +55,10 @@ class Look(private val context: Context) {
     /** The letters' colours: the font, and the same colour for letters it doesn't have. */
     enum class Ink(val font: Int, val color: Int) {
         WHITE(R.font.kp_white, 0xFFFBF6FB.toInt()), PINK(R.font.kp_pink, 0xFFFF8FC8.toInt()),
-        GREY(R.font.kp_grey, 0xFFCBC0D0.toInt()), MINT(R.font.kp_mint, 0xFF7DFF9B.toInt())
+        GREY(R.font.kp_grey, 0xFFCBC0D0.toInt()), MINT(R.font.kp_mint, 0xFF7DFF9B.toInt()),
+
+        /** Only for the page: Kindroid's light pages (logging in, or its light theme). */
+        DARK(R.font.kp_dark, 0xFF54463F.toInt())
     }
 
     private val prefs = context.getSharedPreferences("slides", Context.MODE_PRIVATE)

@@ -8,7 +8,7 @@
 //
 // - Letters are fonts whose letters are pictures (the kind colour emoji use), so messages stay
 //   normal text: they wrap, can be copied, and words with other letters (日本…) use the phone's own.
-//   Mint for the owner's messages, pink for the Kin's, white and grey for the rest.
+//   Mint for the owner's messages, pink for the Kin's, white and grey for the rest (dark on light pages).
 // - Emoji: Microsoft's Fluent Emoji 3D, the same way.
 // - Boxes and buttons keep Kindroid's colours: a picture of only light and shade (a thick, glossy
 //   slab) is laid over them with border-image.
@@ -40,7 +40,8 @@
     flags: 'U+1F1E6-1F1FF,U+1F3F4'
   };
 
-  var LETTERS = {mint: 'KP Mint', pink: 'KP Pink', white: 'KP White', grey: 'KP Grey'};
+  var LETTERS = {mint: 'KP Mint', pink: 'KP Pink', white: 'KP White', grey: 'KP Grey', deep: 'KP Dark'};
+  var FILE = {mint: 'mint', pink: 'pink', white: 'white', grey: 'grey', deep: 'dark'};
 
   function family(ink) {
     return 'font-family:"' + LETTERS[ink] + '","KP Emoji",system-ui,sans-serif !important;';
@@ -50,7 +51,7 @@
     var css = '';
     Object.keys(LETTERS).forEach(function (ink) {
       // One weight for all, so the phone doesn't fatten the pictures for bold words.
-      css += '@font-face{font-family:"' + LETTERS[ink] + '";src:' + file(ink + '.ttf') + ';font-weight:100 900;font-display:swap;}';
+      css += '@font-face{font-family:"' + LETTERS[ink] + '";src:' + file(FILE[ink] + '.ttf') + ';font-weight:100 900;font-display:swap;}';
     });
     Object.keys(EMOJI).forEach(function (part) {
       css += '@font-face{font-family:"KP Emoji";src:' + file('emoji-' + part + '.ttf') + ';font-weight:100 900;font-display:swap;unicode-range:' + EMOJI[part] + ';}';
@@ -94,10 +95,16 @@
     var see = cfg.bubbles !== 'solid';  // the owner's colours go with the see-through boxes
     ['self', 'other'].forEach(function (side) {
       var b = bubble(side), ink = see ? (side === 'self' ? 'mint' : 'pink') : 'white';
-      // (Solid boxes keep Kindroid's own ink: picture letters only when that's a light one.)
-      var root = see ? '' : 'html[data-kp3-light~="' + side + '"] ';
-      css += root + b + ',' + [' p', ' span', ' em', ' i', ' strong', ' b', ' a', ' li', ' div', ' h1', ' h2', ' h3', ' blockquote']
-        .map(function (t) { return root + b + t; }).join(',') + '{' + family(ink) + '}';
+      // (Solid boxes keep Kindroid's own ink: white picture letters when that's a light one, else dark.)
+      var words = function (root, ink) {
+        css += root + b + ',' + [' p', ' span', ' em', ' i', ' strong', ' b', ' a', ' li', ' div', ' h1', ' h2', ' h3', ' blockquote']
+          .map(function (t) { return root + b + t; }).join(',') + '{' + family(ink) + '}';
+      };
+      if (see) words('', ink);
+      else {
+        words('html[data-kp3-light~="' + side + '"] ', ink);
+        words('html[data-kp3-light~="' + side + '-dark"] ', 'deep');
+      }
       if (cfg.bubbles !== 'none') {
         css += b + '{border:0 solid transparent !important;border-bottom-width:4px !important;border-radius:20px !important;' +
           'box-shadow:none !important;' + slab('bubble', 20, 4.2, 1) + '}';
@@ -114,8 +121,10 @@
     // (Kindroid's grey is often see-through white, which would make the pictures see-through too:
     // the fill colour goes over it, and "color" stays as it was for [ink] to read.)
     css += '[data-kp3w="white"]{' + family('white') + '-webkit-text-fill-color:#fbf6fb;}[data-kp3w="grey"]{' + family('grey') + '-webkit-text-fill-color:#cbc0d0;}' +
+      '[data-kp3w="deep"]{' + family('deep') + '-webkit-text-fill-color:#54463f;}' +
       '[data-kp3w="light"],[data-kp3w="dark"]{-webkit-text-fill-color:currentcolor;}' +
-      '[data-kp3w]::placeholder{' + family('grey') + '}' +
+      '[data-kp3w="white"]::placeholder,[data-kp3w="grey"]::placeholder{' + family('grey') + '}' +
+      '[data-kp3w="deep"]::placeholder{' + family('deep') + 'opacity:.6;}' +
       (cfg.barsClear ? BARS.replace(/\]/g, '] [data-kp3w]::placeholder') + '{' + family('white') + 'opacity:.85;}' : '');
     // Words in a colour of their own (a red "Delete"): raised letters in that colour.
     var side = 'color-mix(in srgb, currentColor 42%, #000)';
@@ -214,7 +223,8 @@
     for (var el = field, up = 0; el && up < 3; el = el.parentElement, up++) {
       if (el.offsetHeight > field.offsetHeight + 90 || el.offsetWidth < 60) return null;
       var cs = getComputedStyle(el), r = parseFloat(cs.borderTopLeftRadius) || 0;
-      if (painted(cs) && r >= 4) return {el: el, kind: 'well-' + nearest(Math.min(r, el.offsetHeight / 2, 28))};
+      var edged = parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none';
+      if ((painted(cs) || edged) && r >= 4) return {el: el, kind: 'well-' + nearest(Math.min(r, el.offsetHeight / 2, 28))};
     }
     return null;
   }
@@ -243,7 +253,19 @@
   var MOST_WORDS = 3000;
   var BARS = '[class*="_header-overlay"], [class*="_input-overlay"], [data-kp-clear]';
 
-  /** White or grey picture letters for light words; coloured and dark ones keep their colour and get a raised edge. */
+  var grounds = new Map();  // (while one look over the page lasts)
+
+  /** Whether [el] sits on something light (Kindroid's login page, or its light theme). */
+  function onLight(el) {
+    if (!el || el === document) return light(rgba(getComputedStyle(document.body).color) || [255, 255, 255, 1]) < 0.5;
+    if (grounds.has(el)) return grounds.get(el);
+    var c = rgba(getComputedStyle(el).backgroundColor);
+    var is = c && c[3] > 0.5 ? light(c) > 0.55 : onLight(el.parentElement);
+    grounds.set(el, is);
+    return is;
+  }
+
+  /** White, grey or dark ("deep") picture letters; words in a colour of their own keep it and get a raised edge. */
   function ink(el) {
     var c = rgba(getComputedStyle(el).color);
     if (!c) return 'light';
@@ -251,10 +273,14 @@
     var l = light(c) * c[3];
     if (most - least > 50) return l > 0.25 ? 'light' : 'dark';
     // (Right over the slideshow, with the see-through bars, grey gets lost.)
-    return l >= 0.72 ? 'white' : l >= 0.38 ? (last.clear && el.closest(BARS) ? 'white' : 'grey') : light(c) > 0.6 ? 'light' : 'dark';
+    if (l >= 0.72) return 'white';
+    if (l >= 0.38 && last.clear && el.closest(BARS)) return 'white';
+    if (light(c) < 0.6 && onLight(el)) return 'deep';
+    return l >= 0.38 ? 'grey' : light(c) > 0.6 ? 'light' : 'dark';
   }
 
   function scanWords() {
+    grounds.clear();
     var walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), seen = new Set(), found = [], n = 0;
     while (walk.nextNode() && n < MOST_WORDS) {
       if (!/\S/.test(walk.currentNode.data)) continue;
@@ -277,10 +303,10 @@
     });
     found.forEach(function (f) { mark(f[0], 'data-kp3w', f[1]); });
     // Solid boxes keep Kindroid's own ink: note which side's is a light one.
-    var sides = ['self', 'other'].filter(function (side) {
+    var sides = ['self', 'other'].map(function (side) {
       var b = document.querySelector(bubble(side)), c = b && rgba(getComputedStyle(b).color);
-      return c && light(c) * c[3] > 0.6;
-    });
+      return !c ? '' : light(c) * c[3] > 0.6 ? side : light(c) < 0.45 ? side + '-dark' : '';
+    }).filter(Boolean);
     mark(document.documentElement, 'data-kp3-light', sides.join(' '));
   }
 
