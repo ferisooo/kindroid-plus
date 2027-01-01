@@ -1103,6 +1103,7 @@
     }
     items.forEach(function (it) {
       var cell = document.createElement('div');
+      cell.setAttribute('data-kp-cell', '1');  // (look3d.js dresses these up)
       cell.style.cssText = 'position:relative;aspect-ratio:3/4;background:#222;border-radius:6px;overflow:hidden;';
       var img = document.createElement('img');
       img.loading = 'lazy';
@@ -1119,6 +1120,7 @@
       star.style.cssText = 'position:absolute;right:6px;top:4px;font-size:22px;text-shadow:0 1px 4px #000;';
       var paintStar = function () {
         star.textContent = starred[it.key] ? '⭐' : '☆';
+        star.setAttribute('data-kp-star', starred[it.key] ? '1' : '0');
         cell.style.outline = starred[it.key] ? '3px solid #ffc83d' : 'none';
         cell.style.outlineOffset = '-3px';
       };

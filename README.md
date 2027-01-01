@@ -14,4 +14,10 @@ plays round and round behind the chat (any selfie or picture can be picked with 
 ✨ AI ideas: add your own AI key (Claude, ChatGPT, Gemini, Grok or DeepSeek), then tap ✨ on
 Kindroid's boxes (scene, personality, key memories…) or 💬 over the message box.
 
+✨ 3D look: letters, emoji, message boxes, buttons, icons and the app's own screens are rendered
+3D pictures. Don't like it? 🖼 button → switch off "3D look" and everything is flat again.
+
 🔒 App lock: PIN, pattern or password. Forgot it? "Forgot?" starts over (log in to Kindroid again).
+
+Credits for the 3D look: letters from the font Nunito (SIL Open Font License), emoji from
+Microsoft's Fluent Emoji (MIT); both licenses are in `app/src/main/assets/3d/LICENSES.txt`.

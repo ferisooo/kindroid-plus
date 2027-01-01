@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.view.Gravity
 import android.view.MotionEvent
@@ -13,6 +14,7 @@ import android.view.ViewConfiguration
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -36,6 +38,7 @@ class Slides(
     private val root: FrameLayout,
     private val myPictures: MyPictures,
     private val lock: Lock,
+    private val look: Look,
 ) {
 
     private val prefs = activity.getSharedPreferences("slides", Context.MODE_PRIVATE)
@@ -50,6 +53,13 @@ class Slides(
     @Volatile private var wallpaperKind = ""
 
     private val source: String by lazy { activity.assets.open("slides.js").bufferedReader().use { it.readText() } }
+
+    /** The 3D look of Kindroid's own page (assets/look3d.js). Its files are asked for again after an update. */
+    private val lookScript: String by lazy {
+        val source = activity.assets.open("look3d.js").bufferedReader().use { it.readText() }
+        val version = activity.packageManager.getPackageInfo(activity.packageName, 0).lastUpdateTime.toString(36)
+        "(function (KP_BRIDGE, KP_VERSION) {\n$source\n})('$bridgeName', '$version');"
+    }
 
     private fun script(mode: String) = "(function (KP_BRIDGE, KP_MODE) {\n$source\n})('$bridgeName', '$mode');"
 
@@ -75,6 +85,7 @@ class Slides(
             .put("photos", showPhotos).put("videos", showVideos).put("mine", showMine).put("mineGen", myPictures.gen)
             .put("favorites", favoritesOnly).put("smooth", smooth)
             .put("barsSlim", barsSlim).put("barsClear", barsClear).put("barsHide", barsHide)
+            .put("look3d", look.on)
             .toString()
 
         /** My pictures for the slideshow: [{url, at}]. */
@@ -147,7 +158,7 @@ class Slides(
     }
 
     /** ✨ New Kin: the owner's own AI asks what Kin they want and writes its backstory. */
-    private val newKin = NewKin(activity) { text, done ->
+    private val newKin = NewKin(activity, look) { text, done ->
         val web = page
         if (web == null) done(false)
         else web.evaluateJavascript("window.__kpPutBackstory ? window.__kpPutBackstory(${JSONObject.quote(text)}) : false") { done(it == "true") }
@@ -160,7 +171,10 @@ class Slides(
     }
 
     /** Starts the slideshow on a Kindroid page (it runs once per page and watches for chats itself). */
-    fun inject(web: WebView) = web.evaluateJavascript(script("show"), null)
+    fun inject(web: WebView) {
+        web.evaluateJavascript(script("show"), null)
+        web.evaluateJavascript(lookScript, null)
+    }
 
     /**
      * Opens the Kin's photo gallery in a hidden page behind the real one (so it's drawn and
@@ -224,24 +238,43 @@ class Slides(
 
     /** The round 🖼 button at the right edge. Drag it up or down; tap it for the settings. */
     val button: TextView = TextView(activity).apply {
-        text = "🖼"
         textSize = 20f
         gravity = Gravity.CENTER
-        alpha = RESTING_ALPHA
         contentDescription = "Selfie slideshow"
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.argb(0xCC, 0x1E, 0x1A, 0x22))
-            setStroke(dp(1), Color.argb(0x99, 0xFF, 0x6F, 0xA5))
-        }
         visibility = View.GONE
         setOnClickListener { openSettings() }
         setOnTouchListener(Dragger())
     }
 
-    fun buttonParams() = FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).apply { rightMargin = dp(6) }
+    fun buttonParams(): FrameLayout.LayoutParams {
+        val size = dp(if (look.on) 58 else 44)
+        return FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.END).apply { rightMargin = dp(if (look.on) 2 else 6) }
+    }
+
+    private val restingAlpha get() = if (look.on) 0.92f else RESTING_ALPHA
+
+    /** The 🖼 button, 3D (a rendered disc with a picture on it) or flat. */
+    private fun dressButton() {
+        button.alpha = restingAlpha
+        if (look.on) {
+            button.text = ""
+            button.background = LayerDrawable(arrayOf(look.disc(), look.picture(R.drawable.kp_i_frame))).apply {
+                // The disc's shadow is under it, so its middle is a little above the picture's.
+                setLayerInset(1, dp(15), dp(13), dp(15), dp(17))
+            }
+        } else {
+            button.text = "🖼"
+            button.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(0xCC, 0x1E, 0x1A, 0x22))
+                setStroke(dp(1), Color.argb(0x99, 0xFF, 0x6F, 0xA5))
+            }
+        }
+        if (button.parent != null) button.layoutParams = buttonParams()
+    }
 
     init {
+        dressButton()
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> place() }
     }
 
@@ -289,6 +322,7 @@ class Slides(
                     startY = v.translationY
                     dragging = false
                     v.alpha = 1f
+                    v.isPressed = true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val moved = e.rawY - downY
@@ -296,7 +330,8 @@ class Slides(
                     if (dragging) v.translationY = (startY + moved).coerceIn(0f, room())
                 }
                 MotionEvent.ACTION_UP -> {
-                    v.alpha = RESTING_ALPHA
+                    v.alpha = restingAlpha
+                    v.isPressed = false
                     if (dragging) {
                         val r = room()
                         prefs.edit().putFloat(BUTTON_AT, if (r > 0) v.translationY / r else 0.2f).apply()
@@ -304,7 +339,10 @@ class Slides(
                         v.performClick()
                     }
                 }
-                MotionEvent.ACTION_CANCEL -> v.alpha = RESTING_ALPHA
+                MotionEvent.ACTION_CANCEL -> {
+                    v.alpha = restingAlpha
+                    v.isPressed = false
+                }
             }
             return true
         }
@@ -316,14 +354,15 @@ class Slides(
     private fun refreshTiles() = tileValues.forEach { (view, value) -> view.text = value() }
 
     /**
-     * The "Kindroid+ 💕" pop-up: the slideshow switch, then a 3 by 3 grid of same-size tiles
+     * The "Kindroid+ 💕" pop-up: the slideshow, smooth video and 3D look switches, then a 3 by 3 grid of same-size tiles
      * (each a title and what's chosen; a tap opens its choices), then what was found.
      */
     private fun openSettings() {
         tileValues.clear()
         val box = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(6), dp(18), dp(4))
+            val side = if (look.on) dp(8) else dp(18)
+            setPadding(side, dp(6), side, dp(4))
         }
         var dialog: AlertDialog? = null
         val close = { dialog?.dismiss() }
@@ -333,6 +372,7 @@ class Slides(
             isChecked = on
             setPadding(dp(4), 0, dp(4), dp(8))
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(ON, checked).apply() }
+            look.switch(this)
         })
         box.addView(Switch(activity).apply {
             text = "Smooth video motion (60 fps)"
@@ -340,18 +380,37 @@ class Slides(
             isChecked = smooth
             setPadding(dp(4), 0, dp(4), dp(8))
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(SMOOTH, checked).apply() }
+            look.switch(this)
+        })
+        box.addView(Switch(activity).apply {
+            text = "3D look"
+            textSize = 15f
+            isChecked = look.on
+            setPadding(dp(4), 0, dp(4), dp(8))
+            // The page sees it within a second by itself; this pop-up opens again in the other look.
+            setOnCheckedChangeListener { _, checked ->
+                look.on = checked
+                dressButton()
+                postDelayed({
+                    if (dialog?.isShowing == true) {
+                        close()
+                        openSettings()
+                    }
+                }, 250)
+            }
+            look.switch(this)
         })
         val tiles = listOf(
-            tile("Order", { ORDERS.first { it.first == order }.third }) { v ->
+            tile(R.drawable.kp_i_order, "Order", { ORDERS.first { it.first == order }.third }) { v ->
                 menu(v, ORDERS.map { it.second to (it.first == order) }) { prefs.edit().putString(ORDER, ORDERS[it].first).apply() }
             },
-            tile("Speed", { shortSeconds(seconds) }) { v ->
+            tile(R.drawable.kp_i_speed, "Speed", { shortSeconds(seconds) }) { v ->
                 menu(v, SECONDS_CHOICES.map { secondsLabel(it) to (it == seconds) }) { prefs.edit().putInt(SECONDS, SECONDS_CHOICES[it]).apply() }
             },
-            tile("Boxes", { BUBBLE_CHOICES.first { it.first == bubbles }.third }) { v ->
+            tile(R.drawable.kp_i_boxes, "Boxes", { BUBBLE_CHOICES.first { it.first == bubbles }.third }) { v ->
                 menu(v, BUBBLE_CHOICES.map { it.second to (it.first == bubbles) }) { prefs.edit().putString(BUBBLES, BUBBLE_CHOICES[it].first).apply() }
             },
-            tile("Show", { if (wallpaperKind.isNotEmpty()) "📌 Wallpaper" else showLabel() }) { v ->
+            tile(R.drawable.kp_i_show, "Show", { if (wallpaperKind.isNotEmpty()) "📌 Wallpaper" else showLabel() }) { v ->
                 if (wallpaperKind.isEmpty()) chooseShow()
                 else menu(v, listOf("Back to the slideshow" to false, "What the slideshow shows…" to false)) {
                     if (it == 0) onPage("window.__kpUnpin ? window.__kpUnpin() : 'none'") {
@@ -361,7 +420,7 @@ class Slides(
                     } else chooseShow()
                 }
             },
-            tile("⭐ Favorites", { if (favoritesOnly) "Only ⭐" else "All" }) { v ->
+            tile(R.drawable.kp_i_stars, "⭐ Favorites", { if (favoritesOnly) "Only ⭐" else "All" }) { v ->
                 menu(v, listOf(
                     "Show all" to !favoritesOnly,
                     "⭐ Favorites only" to favoritesOnly,
@@ -397,13 +456,13 @@ class Slides(
                     }
                 }
             },
-            tile("📱 Pictures", { myPictures.count().let { if (it == 1) "1 picture" else "$it pictures" } }) { v ->
+            tile(R.drawable.kp_i_pictures, "📱 Pictures", { myPictures.count().let { if (it == 1) "1 picture" else "$it pictures" } }) { v ->
                 menu(v, listOf("Add pictures…" to false, "See all / take out…" to false)) {
                     close()
                     if (it == 0) myPictures.pick() else myPictures.manage()
                 }
             },
-            tile("✨ New Kin", { newKin.provider?.label?.substringBefore(" (") ?: "Set up" }) { v ->
+            tile(R.drawable.kp_i_kin, "✨ New Kin", { newKin.provider?.label?.substringBefore(" (") ?: "Set up" }) { v ->
                 val items = listOfNotNull(
                     "✨ Write a backstory…",
                     "📋 Copy the last backstory".takeIf { newKin.last.isNotEmpty() },
@@ -418,61 +477,75 @@ class Slides(
                     }
                 }
             },
-            tile("Bars", { barsLabel() }) { chooseBars() },
-            tile("🔒 Lock", { lock.kind?.let { if (it == Lock.Kind.PATTERN) "Pattern" else it.label } ?: "Off" }) {
+            tile(R.drawable.kp_i_bars, "Bars", { barsLabel() }) { chooseBars() },
+            tile(R.drawable.kp_i_lock, "🔒 Lock", { lock.kind?.let { if (it == Lock.Kind.PATTERN) "Pattern" else it.label } ?: "Off" }) {
                 close()
                 lock.settings()
             },
         )
+        // (Taller when the phone's letters are set bigger: there's a picture above the words too.)
+        val high = if (look.on) (dp(106) * activity.resources.configuration.fontScale.coerceIn(1f, 1.5f)).toInt() else dp(78)
+        val gap = dp(if (look.on) 1 else 4)
+        fun place() = LinearLayout.LayoutParams(0, high, 1f).apply { setMargins(gap, gap, gap, gap) }
         tiles.chunked(3).forEach { row ->
             box.addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
-                row.forEach { addView(it, LinearLayout.LayoutParams(0, dp(78), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }) }
+                row.forEach { addView(it, place()) }
                 // A short last row keeps its tiles the same size as the rest.
-                repeat(3 - row.size) { addView(View(activity), LinearLayout.LayoutParams(0, dp(78), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }) }
+                repeat(3 - row.size) { addView(View(activity), place()) }
             })
         }
         status()?.let { line ->
             box.addView(TextView(activity).apply {
                 text = line
                 textSize = 13f
-                alpha = 0.7f
-                setPadding(dp(4), dp(10), dp(4), 0)
+                if (look.on) look.ink(this, Look.Ink.GREY) else alpha = 0.7f
+                setPadding(dp(if (look.on) 12 else 4), dp(10), dp(4), 0)
             })
         }
-        dialog = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+        dialog = look.dialog(activity)
             .setTitle("Kindroid+ 💕")
             .setView(ScrollView(activity).apply { addView(box) })
             .setPositiveButton("Done", null)
             .show()
+            .let(look::dress)
     }
 
-    /** One square-ish tile of the grid: a small pink title over what's chosen, and ▾. */
-    private fun tile(title: String, value: () -> String, onTap: (View) -> Unit): View {
+    /** One square-ish tile of the grid: a small pink title over what's chosen, and ▾ (3D: a picture on top). */
+    private fun tile(icon: Int, title: String, value: () -> String, onTap: (View) -> Unit): View {
         val words = TextView(activity).apply {
-            textSize = 14f
+            textSize = if (look.on) 13f else 14f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
+            look.ink(this)
         }
         tileValues += words to { value() + " ▾" }
         words.text = value() + " ▾"
         return LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(4), dp(6), dp(4), dp(6))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(18).toFloat()
-                setColor(Color.argb(0x2A, 0xFF, 0xFF, 0xFF))
-                setStroke(dp(1), Color.argb(0x66, 0xFF, 0x6F, 0xA5))
+            if (look.on) {
+                background = look.tile()
+                setPadding(dp(8), dp(8), dp(8), dp(12))
+                addView(ImageView(activity).apply { setImageDrawable(look.picture(icon)) }, LinearLayout.LayoutParams(dp(32), dp(32)))
+            } else {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(18).toFloat()
+                    setColor(Color.argb(0x2A, 0xFF, 0xFF, 0xFF))
+                    setStroke(dp(1), Color.argb(0x66, 0xFF, 0x6F, 0xA5))
+                }
+                setPadding(dp(4), dp(6), dp(4), dp(6))
             }
             addView(TextView(activity).apply {
-                text = title
+                // The picture stands in for the title's emoji.
+                text = if (look.on) title.dropWhile { !it.isLetter() } else title
                 textSize = 12f
                 gravity = Gravity.CENTER
                 maxLines = 1
                 setTextColor(Color.rgb(0xFF, 0x6F, 0xA5))
+                look.ink(this, Look.Ink.PINK)
             })
             addView(words)
             setOnClickListener { onTap(it) }
@@ -481,7 +554,7 @@ class Slides(
 
     /** A drop-down under a tile; the chosen one has a ✓. Picking saves it and updates the tiles. */
     private fun menu(anchor: View, items: List<Pair<String, Boolean>>, onPick: (Int) -> Unit) {
-        android.widget.PopupMenu(activity, anchor).apply {
+        look.popup(activity, anchor).apply {
             items.forEachIndexed { i, (words, chosen) -> menu.add(0, i, i, if (chosen) "✓  $words" else words) }
             setOnMenuItemClickListener { item ->
                 onPick(item.itemId)
@@ -505,12 +578,13 @@ class Slides(
         val names = arrayOf("Kin's selfie photos", "Kin's video selfies (moving)", "My own pictures")
         val keys = arrayOf(PHOTOS, VIDEOS, MINE)
         val checked = booleanArrayOf(showPhotos, showVideos, showMine)
-        AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+        look.dialog(activity)
             .setTitle("Show in the slideshow")
             .setMultiChoiceItems(names, checked) { _, which, isChecked -> prefs.edit().putBoolean(keys[which], isChecked).apply() }
             .setPositiveButton("Done", null)
             .setOnDismissListener { refreshTiles() }
             .show()
+            .let(look::dress)
     }
 
     private val barsSlim get() = prefs.getBoolean(BARS_SLIM, true)
@@ -527,15 +601,16 @@ class Slides(
         val names = arrayOf("Slimmer bars", "See-through bars", "Hide them while I look (tap to bring back)")
         val keys = arrayOf(BARS_SLIM, BARS_CLEAR, BARS_HIDE)
         val checked = booleanArrayOf(barsSlim, barsClear, barsHide)
-        AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+        look.dialog(activity)
             .setTitle("Top and bottom bars")
             .setMultiChoiceItems(names, checked) { _, which, isChecked -> prefs.edit().putBoolean(keys[which], isChecked).apply() }
             .setPositiveButton("Done", null)
             .setOnDismissListener { refreshTiles() }
             .show()
+            .let(look::dress)
     }
 
-    private fun toast(words: String) = android.widget.Toast.makeText(activity, words, android.widget.Toast.LENGTH_SHORT).show()
+    private fun toast(words: String) = look.toast(words)
 
     private fun status(): String? {
         val json = runCatching { JSONObject(lastReport) }.getOrNull()
@@ -573,13 +648,6 @@ class Slides(
         n == 1 && one.startsWith("of ") -> "1 $one"
         n == 1 -> "1 $one"
         else -> "$n $many"
-    }
-
-    private fun heading(words: String) = TextView(activity).apply {
-        text = words
-        textSize = 14f
-        setTextColor(Color.rgb(0xFF, 0x6F, 0xA5))
-        setPadding(0, dp(16), 0, dp(2))
     }
 
     private fun dp(value: Int): Int = (value * activity.resources.displayMetrics.density).toInt()

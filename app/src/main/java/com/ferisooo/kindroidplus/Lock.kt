@@ -1,15 +1,19 @@
 package com.ferisooo.kindroidplus
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.SystemClock
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ImageSpan
 import android.util.Base64
 import android.view.Gravity
 import android.view.KeyEvent
@@ -20,6 +24,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.security.SecureRandom
@@ -37,7 +42,7 @@ import kotlin.math.min
  * login, the lock, the AI key, pictures, settings). The Kindroid account and chats live on
  * Kindroid, so logging in again brings them back. No reinstall needed.
  */
-class Lock(private val activity: Activity, private val root: FrameLayout, private val startOver: () -> Unit) {
+class Lock(private val activity: Activity, private val root: FrameLayout, private val look: Look, private val startOver: () -> Unit) {
 
     enum class Kind(val key: String, val label: String, val noun: String) {
         PIN("pin", "PIN", "PIN"),
@@ -143,7 +148,7 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
                     .remove(WAIT_UNTIL)
                     .apply()
                 hideRecentsPicture(true)
-                android.widget.Toast.makeText(activity, "App lock is on 🔒", android.widget.Toast.LENGTH_SHORT).show()
+                look.toast("App lock is on 🔒")
             }
         }.start()
     }
@@ -159,7 +164,7 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
     fun settings() {
         val current = kind
         val names = arrayOf("Off") + Kind.entries.map { it.label } + arrayOf("When it locks…")
-        AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+        look.dialog(activity)
             .setTitle("🔒 App lock" + (current?.let { ": ${it.label}" } ?: ": off"))
             .setItems(names) { _, which ->
                 when (which) {
@@ -173,24 +178,26 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
             }
             .setNegativeButton("Close", null)
             .show()
+            .let(look::dress)
     }
 
     private fun chooseGrace() {
         val options = listOf(0L to "Right away", 60_000L to "After 1 minute away", 5 * 60_000L to "After 5 minutes away")
         val now = options.indexOfFirst { it.first == graceMs }.coerceAtLeast(0)
-        AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+        look.dialog(activity)
             .setTitle("Lock when I leave the app")
             .setSingleChoiceItems(options.map { it.second }.toTypedArray(), now) { d, which ->
                 prefs.edit().putLong(GRACE, options[which].first).apply()
                 d.dismiss()
             }
             .show()
+            .let(look::dress)
     }
 
     private fun turnOff() {
         prefs.edit().clear().apply()
         hideRecentsPicture(false)
-        android.widget.Toast.makeText(activity, "App lock is off", android.widget.Toast.LENGTH_SHORT).show()
+        look.toast("App lock is off")
     }
 
     /** Asks for the current lock, then does [then]. */
@@ -250,7 +257,7 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
     }
 
     private fun forgot() {
-        AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+        look.dialog(activity)
             .setTitle("Forgot it?")
             .setMessage(
                 "You can start over: Kindroid+ forgets everything on this phone (your Kindroid login, the lock, " +
@@ -260,6 +267,7 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
             .setPositiveButton("Start over") { _, _ -> startOver() }
             .setNegativeButton("Cancel", null)
             .show()
+            .let(look::dress)
     }
 
     // ---- The screen ----
@@ -275,6 +283,7 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
     ): View {
         val page = FrameLayout(activity).apply {
             setBackgroundColor(BACKGROUND)
+            if (look.on) background = look.backdrop()
             isClickable = true // nothing under it can be touched
             isFocusable = true
         }
@@ -283,19 +292,26 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(24), dp(24), dp(24), dp(24))
         }
+        if (look.on) column.addView(ImageView(activity).apply { setImageResource(R.drawable.kp_heart) },
+            LinearLayout.LayoutParams(dp(92), dp(84)).apply { bottomMargin = dp(8) })
         column.addView(text(title, 24f, Color.WHITE))
         val line = text(hint, 15f, Color.argb(0xCC, 0xFF, 0xFF, 0xFF)).apply { setPadding(0, dp(10), 0, dp(18)) }
         column.addView(line)
         val say: (String) -> Unit = { line.text = it }
         when (k) {
             Kind.PIN -> pinPad(column, if (setup) 0 else prefs.getInt(LENGTH, 0)) { entered(it, say) }
-            Kind.PATTERN -> column.addView(PatternView(activity) { entered(it, say) }, LinearLayout.LayoutParams(dp(280), dp(280)))
+            Kind.PATTERN -> column.addView(PatternView(activity, look) { entered(it, say) }, LinearLayout.LayoutParams(dp(280), dp(280)))
             Kind.PASSWORD -> passwordBox(column) { entered(it, say) }
         }
         val bottom = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         if (cancel != null) bottom.addView(link("Cancel") { cancel() })
         if (forgot) bottom.addView(link("Forgot?") { forgot() })
         column.addView(bottom)
+        // Every line as wide as its own words: the ones with a set width (the heart, the password
+        // box) would squeeze the others to theirs.
+        for (i in 0 until column.childCount) column.getChildAt(i).let { line ->
+            if (line.layoutParams.width == MATCH) line.layoutParams.width = ViewGroup.LayoutParams.WRAP_CONTENT
+        }
         page.addView(ScrollingCenter(activity, column), FrameLayout.LayoutParams(MATCH, MATCH))
         return page
     }
@@ -315,7 +331,11 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
         val typed = StringBuilder()
         val dots = text("", 26f, ACCENT).apply { minHeight = dp(40) }
         fun show() {
-            dots.text = if (typed.isEmpty()) " " else "●".repeat(typed.length).toList().joinToString(" ")
+            dots.text = when {
+                typed.isEmpty() -> " "
+                look.on -> pearls(typed.length)
+                else -> "●".repeat(typed.length).toList().joinToString(" ")
+            }
         }
         show()
         column.addView(dots)
@@ -328,10 +348,11 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
                     textSize = 26f
                     gravity = Gravity.CENTER
                     setTextColor(Color.WHITE)
-                    background = GradientDrawable().apply {
+                    background = if (look.on) look.disc() else GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
                         setColor(Color.argb(0x22, 0xFF, 0xFF, 0xFF))
                     }
+                    look.ink(this)
                     setOnClickListener {
                         when (key) {
                             "⌫" -> if (typed.isNotEmpty()) typed.setLength(typed.length - 1)
@@ -345,9 +366,19 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
                             show()
                         }
                     }
-                }, LinearLayout.LayoutParams(dp(72), dp(72)).apply { setMargins(dp(10), dp(8), dp(10), dp(8)) })
+                }, if (look.on) LinearLayout.LayoutParams(dp(88), dp(88)).apply { setMargins(dp(3), dp(0), dp(3), dp(0)) }
+                else LinearLayout.LayoutParams(dp(72), dp(72)).apply { setMargins(dp(10), dp(8), dp(10), dp(8)) })
             }
             column.addView(line)
+        }
+    }
+
+    /** [n] pink pearls in a row: how many numbers are typed. */
+    private fun pearls(n: Int): CharSequence = SpannableStringBuilder().apply {
+        repeat(n) {
+            append("●")
+            val pearl = look.picture(R.drawable.kp_pearl_on).apply { setBounds(0, 0, dp(24), dp(24)) }
+            setSpan(ImageSpan(pearl, ImageSpan.ALIGN_BOTTOM), length - 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 
@@ -360,6 +391,9 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
             setHintTextColor(Color.GRAY)
             hint = "Password"
             setSingleLine()
+            look.field(this)
+            // (Android shows typed passwords as its own dots; the 3D letters have none.)
+            if (look.on) typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
         val send = {
             val t = box.text.toString()
@@ -372,7 +406,13 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
             if (action == EditorInfo.IME_ACTION_DONE || event?.keyCode == KeyEvent.KEYCODE_ENTER) { send(); true } else false
         }
         column.addView(box, LinearLayout.LayoutParams(dp(260), ViewGroup.LayoutParams.WRAP_CONTENT))
-        column.addView(link("Open") { send() })
+        column.addView(link("Open") { send() }.apply {
+            if (look.on) {
+                background = look.button(main = true)
+                look.ink(this)
+                setPadding(dp(34), dp(10), dp(34), dp(14))
+            }
+        })
         box.post {
             box.requestFocus()
             (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(box, 0)
@@ -380,7 +420,7 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
     }
 
     /** 3 by 3 dots: slide a finger over them. Gives the dots in order, like "0-4-8-5". */
-    private class PatternView(context: Context, private val done: (String) -> Unit) : View(context) {
+    private class PatternView(context: Context, look: Look, private val done: (String) -> Unit) : View(context) {
         private val picked = mutableListOf<Int>()
         private var fingerX = -1f
         private var fingerY = -1f
@@ -393,6 +433,28 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
             alpha = 0xCC
         }
 
+        // The 3D look's pearls, and the rod that joins them (null: flat dots and lines).
+        private val pearl = if (look.on) look.picture(R.drawable.kp_pearl) else null
+        private val pearlOn = if (look.on) look.picture(R.drawable.kp_pearl_on) else null
+        private val rod = if (look.on) BitmapFactory.decodeResource(resources, R.drawable.kp_rod) else null
+        private val smooth = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+
+        private fun line(canvas: Canvas, ax: Float, ay: Float, bx: Float, by: Float) {
+            val r = rod ?: return canvas.drawLine(ax, ay, bx, by, path)
+            val half = resources.displayMetrics.density * 6
+            canvas.save()
+            canvas.translate(ax, ay)
+            canvas.rotate(Math.toDegrees(kotlin.math.atan2(by - ay, bx - ax).toDouble()).toFloat())
+            canvas.drawBitmap(r, null, RectF(0f, -half, hypot(bx - ax, by - ay), half), smooth)
+            canvas.restore()
+        }
+
+        private fun ball(canvas: Canvas, x: Float, y: Float, half: Float, lit: Boolean) {
+            val p = (if (lit) pearlOn else pearl) ?: return
+            p.setBounds((x - half).toInt(), (y - half).toInt(), (x + half).toInt(), (y + half).toInt())
+            p.draw(canvas)
+        }
+
         private fun center(i: Int): Pair<Float, Float> {
             val cell = min(width, height) / 3f
             return (i % 3 + 0.5f) * cell to (i / 3 + 0.5f) * cell
@@ -403,15 +465,17 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
             for (i in 1 until picked.size) {
                 val (ax, ay) = center(picked[i - 1])
                 val (bx, by) = center(picked[i])
-                canvas.drawLine(ax, ay, bx, by, path)
+                line(canvas, ax, ay, bx, by)
             }
             if (picked.isNotEmpty() && fingerX >= 0) {
                 val (ax, ay) = center(picked.last())
-                canvas.drawLine(ax, ay, fingerX, fingerY, path)
+                line(canvas, ax, ay, fingerX, fingerY)
+                ball(canvas, fingerX, fingerY, r * 0.11f, lit = true)
             }
             for (i in 0 until 9) {
                 val (x, y) = center(i)
-                canvas.drawCircle(x, y, r * if (i in picked) 0.14f else 0.09f, if (i in picked) on else dot)
+                if (pearl != null) ball(canvas, x, y, r * if (i in picked) 0.26f else 0.19f, i in picked)
+                else canvas.drawCircle(x, y, r * if (i in picked) 0.14f else 0.09f, if (i in picked) on else dot)
             }
         }
 
@@ -457,6 +521,7 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
         textSize = size
         gravity = Gravity.CENTER
         setTextColor(color)
+        look.ink(this)
     }
 
     private fun link(words: String, onTap: () -> Unit) = TextView(activity).apply {
@@ -464,6 +529,7 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
         textSize = 16f
         setTextColor(ACCENT)
         setPadding(dp(18), dp(18), dp(18), dp(10))
+        look.ink(this, Look.Ink.PINK)
         setOnClickListener { onTap() }
     }
 

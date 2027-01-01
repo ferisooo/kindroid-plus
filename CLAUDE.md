@@ -12,7 +12,9 @@ chat background (the selfie slideshow).
   over), `Slides.kt` (the 🖼 button and "Kindroid+ 💕" pop-up; the page
   bridge; the hidden gallery pass), `Lock.kt` (app lock), `MyPictures.kt`
   (own pictures), `Ai.kt` and `NewKin.kt` (✨ New Kin: a backstory written with
-  the owner's own AI key), and `assets/slides.js` (everything on the page).
+  the owner's own AI key), `Look.kt` (the 3D look of the app's screens),
+  `assets/slides.js` (everything on the page) and `assets/look3d.js` (the
+  page's 3D look).
 - Kindroid's real site is **kindroid.ai** (the owner said kindroid.com; both
   are kept in the app). Login is by email code; "Sign in with Google" is
   blocked by Google inside apps.
@@ -209,6 +211,48 @@ at 50% 30% as before. The bands get `addFill`: a 40 px wide canvas with the vide
 `contain`; `clearLayer` takes it out. Photos still fill the screen. Tested in headless Chromium
 (400x800 with a 320x480 video: contain + fill; 400x420: cover, fill hidden).
 
+## ✨ The 3D look (Jan 2027, "3D look" switch in the 🖼 pop-up, on by default)
+
+The owner asked for the app, its text and the messages in 3D, "no svg, shapes or
+vexes [vectors], only high quality assets". So everything in it is a rendered picture:
+Blender (Cycles) makes them with the scripts in `tools/3d`. Prefs "slides", `look3d`;
+off = exactly the flat look from before (every place asks `look.on` first).
+- **Letters** (`res/font/kp_{white,pink,grey,mint}.ttf`): fonts whose letters are
+  pictures (CBDT, like colour emoji; sizes 60 and 116 px, no outlines), so text stays
+  text (wraps, copies, React untouched). Latin only (Nunito ExtraBold + ▾ ✓ ⌫); other
+  scripts fall back to the phone's font. The colour is the font's; `color` only counts
+  for **see-through**: Kindroid's and Android's greys are see-through white and made the
+  letters murky, so `-webkit-text-fill-color` (page) and `Look.ink` (app) set a full one.
+  One weight is declared for 100-900, or the phone fattens the pictures for bold.
+- **Emoji** (`assets/3d/emoji-{things,people,flags}.ttf`): Microsoft's Fluent Emoji 3D,
+  split by `unicode-range`. A few are in the white and grey letters too, for the app's
+  own screens (`tools/3d/fonts.py … <emoji folder> <codes>`); pink and mint have none.
+- **Page** (`look3d.js`, run by `Slides.inject` after slides.js, not in the hidden
+  gallery page): only adds styles `kp-3d` / `kp-3d-icons` and marks `data-kp3` (buttons:
+  pill-N by height, card-R / well-R by corner), `data-kp3w` (words: white, grey, or light /
+  dark for ones with a colour of their own, which get a raised edge instead),
+  `data-kp3i` (icons). Boxes are `border-image`s of light and shade only
+  (`assets/3d/{bubble,card,pill,well}.webp`), so they go over any colour and any "Boxes"
+  choice. Kindroid's line icons are drawn once on a canvas, puffed up, lit with the
+  rendered pearl (`light.webp`) and shown as the svg's background (data: or blob:,
+  whichever the page allows; the lines stay until the picture is there). Looks the page
+  over at most once a second, when something changed. Off takes every mark away.
+  The app serves the files at `/__kindroidplus/3d/<name>` (`Look.serve`).
+- **App** (`Look.kt`): 9-patches and pictures in `drawable-xxxhdpi`, themes `Kp3dDialog` /
+  `Kp3dPopup`; build pop-ups with `look.dialog(activity)….show().let(look::dress)`,
+  drop-downs with `look.popup`, notes with `look.toast`. New text: `look.ink(view, ink)`.
+  The app icon is rendered too (`ic_launcher_{bg,fg,mono}.webp`).
+- **Making the pictures again** (not part of the build): `pip install bpy fonttools
+  skia-pathops pillow numpy scipy imagequant`; `surfaces.py` → `cut.py`, `letters.py` →
+  `fonts.py` (each says how at the top). Inputs from npm: `@fontsource/nunito` (latin 800,
+  as .ttf) and `@lobehub/fluent-emoji-3d`. Licenses: `assets/3d/LICENSES.txt`.
+- The APK went from under 1 MB to 24 MB (the emoji are 16 MB of it).
+- Tested on a pretend chat in headless Chromium (all four "Boxes" choices, sheets, the
+  ⭐ screen, the New Kin pill, pictures in the page forbidden, switched off while open;
+  about 8 ms a look with 600 messages at a quarter of the speed) and the app's real
+  screens drawn with Robolectric (Android 8, 13, 16; not in the project). Not against the
+  real site or on a phone.
+
 ## 🔒 App lock (`Lock.kt`)
 
 PIN (4-12 numbers; a saved one opens as soon as its length is typed), pattern
@@ -363,8 +407,12 @@ growing); seeking uses the slider's own size. Always on.
   https://github.com/ferisooo/kindroid-plus/releases/latest/download/KindroidPlus.apk
 - Signed with `app/debug.keystore` (password `android`) on every build, so new
   APKs install over old ones and the login is kept. Don't replace it.
-- No Android SDK in the cloud sandbox (dl.google.com is blocked). To check the
-  Kotlin compiles: Kotlin 2.2.20's `kotlinc` (JetBrains' GitHub releases) and
+- In the cloud sandbox: with dl.google.com allowed (it was in Jan 2027), get
+  Google's command line tools, `platforms;android-36` and `build-tools;35.0.0`,
+  then `ANDROID_HOME=… ./gradlew assembleRelease` works (under a minute). The app's
+  screens can be drawn without a phone with Robolectric 4.16 (NATIVE graphics, in a copy
+  outside the project; use 640dpi, it doesn't scale 9-patches). Without the SDK, to
+  check the Kotlin compiles: Kotlin 2.2.20's `kotlinc` (JetBrains' GitHub releases) and
   `org.robolectric:android-all` 16-robolectric-* from Maven Central, then
   `kotlinc -jvm-target 17 -Xnullability-annotations=@android.annotation:ignore -cp android-all.jar -d out app/src/main/java/**/*.kt`.
   Resource and layout problems only show in the CI build or on the phone.

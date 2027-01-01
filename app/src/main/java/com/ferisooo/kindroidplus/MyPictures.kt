@@ -1,7 +1,6 @@
 package com.ferisooo.kindroidplus
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -17,7 +16,6 @@ import android.webkit.WebResourceResponse
 import android.widget.BaseAdapter
 import android.widget.GridView
 import android.widget.ImageView
-import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -34,7 +32,7 @@ import kotlin.math.min
  * https://kindroid.ai/__kindroidplus/mine/<name>, which the app answers itself ([serve]),
  * so they never leave the phone.
  */
-class MyPictures(private val activity: Activity, private val launch: (Intent, Int) -> Unit) {
+class MyPictures(private val activity: Activity, private val look: Look, private val launch: (Intent, Int) -> Unit) {
 
     private val dir = File(activity.filesDir, "mine").apply { mkdirs() }
 
@@ -60,7 +58,7 @@ class MyPictures(private val activity: Activity, private val launch: (Intent, In
         try {
             launch(intent, PICK)
         } catch (e: android.content.ActivityNotFoundException) {
-            Toast.makeText(activity, "No app on this phone can pick pictures", Toast.LENGTH_SHORT).show()
+            look.toast("No app on this phone can pick pictures")
         }
     }
 
@@ -71,13 +69,13 @@ class MyPictures(private val activity: Activity, private val launch: (Intent, In
         data.clipData?.let { clip -> for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let(uris::add) }
         if (uris.isEmpty()) data.data?.let(uris::add)
         if (uris.isEmpty()) return
-        Toast.makeText(activity, "Adding ${uris.size} picture" + if (uris.size == 1) "…" else "s…", Toast.LENGTH_SHORT).show()
+        look.toast("Adding ${uris.size} picture" + if (uris.size == 1) "…" else "s…")
         Thread {
             val added = uris.count { runCatching { copyIn(it) }.getOrDefault(false) }
             gen++
             activity.runOnUiThread {
                 val failed = uris.size - added
-                Toast.makeText(activity, "Added $added 💕" + if (failed > 0) " ($failed couldn't be read)" else "", Toast.LENGTH_SHORT).show()
+                look.toast("Added $added 💕" + if (failed > 0) " ($failed couldn't be read)" else "")
             }
         }.start()
     }
@@ -129,12 +127,13 @@ class MyPictures(private val activity: Activity, private val launch: (Intent, In
     fun manage() {
         val files = list().toMutableList()
         if (files.isEmpty()) {
-            AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+            look.dialog(activity)
                 .setTitle("📱 My pictures")
                 .setMessage("No pictures yet. Add some from your phone, and they'll take turns behind the chat too.")
                 .setPositiveButton("Add pictures") { _, _ -> pick() }
                 .setNegativeButton("Close", null)
                 .show()
+                .let(look::dress)
             return
         }
         val thumbs = LruCache<String, Bitmap>(60)
@@ -149,6 +148,7 @@ class MyPictures(private val activity: Activity, private val launch: (Intent, In
                 val view = (convertView as? ImageView) ?: ImageView(activity).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
                     layoutParams = android.widget.AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, size)
+                    look.framed(this)
                 }
                 val file = files[position]
                 view.tag = file.name
@@ -170,23 +170,24 @@ class MyPictures(private val activity: Activity, private val launch: (Intent, In
             setPadding(12, 12, 12, 12)
             this.adapter = adapter
         }
-        val dialog = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+        val dialog = look.dialog(activity)
             .setTitle("📱 My pictures · tap one to take it out")
             .setView(grid)
             .setPositiveButton("Add more") { _, _ -> pick() }
             .setNeutralButton("Take all out") { _, _ ->
-                AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+                look.dialog(activity)
                     .setMessage("Take all ${files.size} pictures out of the slideshow? (The ones on your phone stay.)")
                     .setPositiveButton("Take them out") { _, _ -> list().forEach { it.delete() }; gen++ }
                     .setNegativeButton("Cancel", null)
                     .show()
+                    .let(look::dress)
             }
             .setNegativeButton("Close", null)
             .create()
         dialog.setOnDismissListener { loader.shutdownNow() }
         grid.setOnItemClickListener { _, _, position, _ ->
             val file = files.getOrNull(position) ?: return@setOnItemClickListener
-            AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+            look.dialog(activity)
                 .setMessage("Take this picture out of the slideshow? (The one on your phone stays.)")
                 .setPositiveButton("Take it out") { _, _ ->
                     file.delete()
@@ -197,8 +198,10 @@ class MyPictures(private val activity: Activity, private val launch: (Intent, In
                 }
                 .setNegativeButton("Cancel", null)
                 .show()
+                .let(look::dress)
         }
         dialog.show()
+        look.dress(dialog)
     }
 
     companion object {

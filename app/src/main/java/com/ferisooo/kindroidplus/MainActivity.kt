@@ -28,7 +28,6 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 
 /**
  * Kindroid in its own app. You log in once (email, or Apple) and stay logged in:
@@ -43,6 +42,9 @@ class MainActivity : Activity() {
 
     /** Covers the empty page while Kindroid starts up, so it doesn't look stuck. */
     private lateinit var starting: View
+
+    /** The 3D look (rendered pictures and letters), for the app's screens and the page. */
+    private lateinit var look: Look
 
     /** The selfie slideshow behind the chat, and its 🖼 button. */
     private lateinit var slides: Slides
@@ -68,11 +70,12 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         root = FrameLayout(this).apply { setBackgroundColor(BACKGROUND) }
+        look = Look(this)
         // Nobody with a cable can look inside the logged-in page (phones for app makers still allow it).
         WebView.setWebContentsDebuggingEnabled(false)
-        myPictures = MyPictures(this) { intent, code -> launchForResult(intent, code) }
-        lock = Lock(this, root) { startOver() }
-        slides = Slides(this, root, myPictures, lock)
+        myPictures = MyPictures(this, look) { intent, code -> launchForResult(intent, code) }
+        lock = Lock(this, root, look) { startOver() }
+        slides = Slides(this, root, myPictures, lock, look)
 
         web = newPage()
         root.addView(web, 0, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -83,9 +86,10 @@ class MainActivity : Activity() {
             max = 100
             progressTintList = ColorStateList.valueOf(ACCENT)
             progressBackgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+            look.line(this)
             visibility = View.GONE
         }
-        root.addView(loading, FrameLayout.LayoutParams(MATCH, dp(3), Gravity.TOP))
+        root.addView(loading, FrameLayout.LayoutParams(MATCH, dp(if (look.on) 8 else 3), Gravity.TOP))
 
         // Shown when Kindroid can't be reached. A tap tries again.
         offline = TextView(this).apply {
@@ -95,6 +99,10 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setBackgroundColor(BACKGROUND)
             setPadding(dp(32), 0, dp(32), 0)
+            if (look.on) {
+                background = look.backdrop()
+                look.ink(this)
+            }
             visibility = View.GONE
             setOnClickListener {
                 visibility = View.GONE
@@ -103,12 +111,15 @@ class MainActivity : Activity() {
         }
         root.addView(offline, FrameLayout.LayoutParams(MATCH, MATCH))
 
-        // A pink spinner in the middle while Kindroid starts up.
+        // A beating heart (or a pink spinner, without the 3D look) in the middle while Kindroid starts up.
         starting = FrameLayout(this).apply {
             setBackgroundColor(BACKGROUND)
+            if (look.on) background = look.backdrop()
+            val size = dp(if (look.on) 112 else 48)
             addView(ProgressBar(this@MainActivity).apply {
                 indeterminateTintList = ColorStateList.valueOf(ACCENT)
-            }, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
+                look.spinner(this)
+            }, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
         }
         root.addView(starting, FrameLayout.LayoutParams(MATCH, MATCH))
         // Never longer than this, even if the page is slow to say it's done.
@@ -226,11 +237,11 @@ class MainActivity : Activity() {
             return true
         }
 
-        // My pictures for the slideshow: the app answers /__kindroidplus/mine/… itself.
+        // My pictures and the 3D look's pictures: the app answers /__kindroidplus/… itself.
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url
             if (url.scheme != "https" || !isKindroid(url.host)) return null
-            return myPictures.serve(url.path ?: "")
+            return look.serve(url.path ?: "") ?: myPictures.serve(url.path ?: "")
         }
 
         private fun tidy(view: WebView, url: String) {
@@ -289,7 +300,7 @@ class MainActivity : Activity() {
                 true
             } catch (e: ActivityNotFoundException) {
                 filesWanted = null
-                Toast.makeText(this@MainActivity, "No app on this phone can pick files", Toast.LENGTH_SHORT).show()
+                look.toast("No app on this phone can pick files")
                 false
             }
         }
@@ -328,7 +339,7 @@ class MainActivity : Activity() {
             if (intent == null) throw ActivityNotFoundException()
             startActivity(intent)
         } catch (e: ActivityNotFoundException) {
-            Toast.makeText(this, "No app on this phone can open that", Toast.LENGTH_SHORT).show()
+            look.toast("No app on this phone can open that")
         }
     }
 
@@ -419,7 +430,7 @@ class MainActivity : Activity() {
         web.clearHistory()
         listOf("app", "slides", "ai", "lock").forEach { getSharedPreferences(it, MODE_PRIVATE).edit().clear().commit() }
         java.io.File(filesDir, "mine").deleteRecursively()
-        Toast.makeText(this, "Starting over… log in to Kindroid again 💕", Toast.LENGTH_LONG).show()
+        look.toast("Starting over… log in to Kindroid again 💕", long = true)
         root.postDelayed({ recreate() }, 800)
     }
 

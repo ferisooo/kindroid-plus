@@ -17,11 +17,9 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 
 /**
  * ✨ New Kin: the owner says what Kin they want, and their own AI (Claude, ChatGPT, Gemini,
@@ -40,7 +38,7 @@ import android.widget.Toast
  *
  * The key stays on the phone (app-only storage, not backed up) and goes only to that AI.
  */
-class NewKin(private val activity: Activity, private val putInBox: (String, (Boolean) -> Unit) -> Unit) {
+class NewKin(private val activity: Activity, private val look: Look, private val putInBox: (String, (Boolean) -> Unit) -> Unit) {
 
     /** The new Kin's Personality box on the page: the [name] already given, how much it holds, what's in it. */
     data class Box(val name: String, val limit: Int, val current: String)
@@ -71,7 +69,7 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
     private fun copy(text: String) {
         val clip = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clip.setPrimaryClip(ClipData.newPlainText("Kindroid+", text))
-        Toast.makeText(activity, "Copied! Paste it in your new Kin's Personality box 💕", Toast.LENGTH_LONG).show()
+        look.toast("Copied! Paste it in your new Kin's Personality box 💕", long = true)
     }
 
     /** Pick the AI and type its key. Checks the key works before keeping it. */
@@ -86,14 +84,16 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine()
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            look.field(this)
         }
         val modelBox = EditText(activity).apply {
             hint = "Model (leave empty: picked for you)"
             setSingleLine()
             textSize = 14f
+            look.field(this)
         }
         val which = pill("") { v ->
-            PopupMenu(activity, v).apply {
+            look.popup(activity, v).apply {
                 Ai.Provider.entries.forEachIndexed { i, p -> menu.add(0, i, i, p.label) }
                 setOnMenuItemClickListener { item ->
                     picked = Ai.Provider.entries[item.itemId]
@@ -116,13 +116,14 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
         box.addView(modelBox)
         val status = small("")
         box.addView(status)
-        val dialog = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+        val dialog = look.dialog(activity)
             .setTitle("Your AI ✨")
             .setView(ScrollView(activity).apply { addView(box) })
             .setPositiveButton("Save", null)
             .setNegativeButton("Cancel", null)
             .setNeutralButton("Remove key", null)
             .show()
+            .let(look::dress)
         // "Remove key" only shows when this AI has a key saved.
         val remove = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
         showRemove = { remove.visibility = if (keyFor(picked).isNotEmpty()) View.VISIBLE else View.GONE }
@@ -157,7 +158,7 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
                         .putString(MODEL + chosen.key, model)
                     if (forget) edit.remove(PICKED + chosen.key)
                     edit.apply()
-                    Toast.makeText(activity, if (problem == null) "Key works ✅" else "Saved (couldn't check it: no internet)", Toast.LENGTH_SHORT).show()
+                    look.toast(if (problem == null) "Key works ✅" else "Saved (couldn't check it: no internet)")
                     dialog.dismiss()
                     then?.invoke()
                 }
@@ -189,7 +190,10 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
         private var onAgain: () -> Unit = {}
 
         private val stage = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        private val spinner = ProgressBar(activity).apply { visibility = View.GONE }
+        private val spinner = ProgressBar(activity).apply {
+            visibility = View.GONE
+            look.spinner(this)
+        }
         private val status = small("")
         private val scroll = ScrollView(activity)
         private lateinit var dialog: AlertDialog
@@ -205,19 +209,20 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
                 }
             })
             content.addView(stage)
-            content.addView(spinner, LinearLayout.LayoutParams(dp(36), dp(36)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
+            content.addView(spinner, LinearLayout.LayoutParams(dp(if (look.on) 56 else 36), dp(if (look.on) 56 else 36)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10) })
             content.addView(status)
             content.addView(small("Sent to ${p.label}: only what you type in here.").apply { alpha = 0.55f })
             scroll.addView(content)
             // The first box has to be in the pop-up before it opens, or Android gives it no keyboard.
             describe()
-            dialog = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+            dialog = look.dialog(activity)
                 .setTitle(if (box?.name.isNullOrBlank()) "✨ New Kin" else "✨ ${box?.name}")
                 .setView(scroll)
                 .setPositiveButton("Next ✨", null)
                 .setNeutralButton("Again ✨", null)
                 .setNegativeButton("Close", null)
                 .show()
+                .let(look::dress)
             // A stray tap beside the pop-up shouldn't throw the answers away.
             dialog.setCanceledOnTouchOutside(false)
             dialog.window?.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
@@ -295,6 +300,7 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
                     val n = s?.length ?: 0
                     count.text = if (box != null) "$n/$limit" else "$n characters · the box holds $LIMIT ($LIMIT_SUBSCRIBER with a subscription)"
                     count.setTextColor(if (n > limit) Color.rgb(0xFF, 0x80, 0x80) else Color.LTGRAY)
+                    look.ink(count, if (n > limit) Look.Ink.PINK else Look.Ink.GREY)
                 }
             })
             story.setText(text)
@@ -325,7 +331,7 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
                     } else {
                         putInBox(mine) { done ->
                             // The box went away meanwhile: copied instead, to paste by hand.
-                            if (done) Toast.makeText(activity, "It's in the Personality box 💕", Toast.LENGTH_LONG).show() else copy(mine)
+                            if (done) look.toast("It's in the Personality box 💕", long = true) else copy(mine)
                             dialog.dismiss()
                         }
                     }
@@ -371,8 +377,11 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
             working = on
             spinner.visibility = if (on) View.VISIBLE else View.GONE
             status.text = words
-            next?.isEnabled = !on
-            again?.isEnabled = !on
+            for (button in listOfNotNull(next, again)) {
+                button.isEnabled = !on
+                // A picture button doesn't go grey by itself.
+                if (look.on) button.alpha = if (on) 0.5f else 1f
+            }
         }
     }
 
@@ -385,13 +394,14 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
         text = words
         textSize = 14f
         setTextColor(Color.rgb(0xFF, 0x6F, 0xA5))
+        look.ink(this, Look.Ink.PINK)
         setPadding(0, dp(14), 0, dp(2))
     }
 
     private fun small(words: String) = TextView(activity).apply {
         text = words
         textSize = 13f
-        alpha = 0.8f
+        if (look.on) look.ink(this, Look.Ink.GREY) else alpha = 0.8f
         setPadding(0, dp(8), 0, 0)
     }
 
@@ -399,6 +409,7 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
         hint = hintWords
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         minLines = lines
+        look.field(this)
     }
 
     private fun pill(words: String, onTap: (View) -> Unit) = TextView(activity).apply {
@@ -407,10 +418,16 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER
         setPadding(dp(14), dp(10), dp(14), dp(10))
-        background = GradientDrawable().apply {
-            cornerRadius = dp(22).toFloat()
-            setColor(Color.argb(0x33, 0xFF, 0xFF, 0xFF))
-            setStroke(dp(1), Color.argb(0x66, 0xFF, 0x6F, 0xA5))
+        if (look.on) {
+            background = look.button(main = false)
+            look.ink(this)
+            setPadding(dp(18), dp(9), dp(18), dp(13))
+        } else {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat()
+                setColor(Color.argb(0x33, 0xFF, 0xFF, 0xFF))
+                setStroke(dp(1), Color.argb(0x66, 0xFF, 0x6F, 0xA5))
+            }
         }
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         setOnClickListener { onTap(it) }
@@ -421,7 +438,11 @@ class NewKin(private val activity: Activity, private val putInBox: (String, (Boo
         textSize = 13f
         gravity = Gravity.START
         setPadding(dp(12), dp(7), dp(12), dp(7))
-        (layoutParams as LinearLayout.LayoutParams).topMargin = dp(6)
+        if (look.on) {
+            background = look.chip()
+            setPadding(dp(16), dp(8), dp(16), dp(11))
+        }
+        (layoutParams as LinearLayout.LayoutParams).topMargin = dp(if (look.on) 2 else 6)
     }
 
     private fun dp(value: Int): Int = (value * activity.resources.displayMetrics.density).toInt()
