@@ -33,6 +33,11 @@ android {
         }
     }
 
+    // The letters stay unpacked in the APK, so the phone can read them without loading all of them.
+    androidResources {
+        noCompress += "ttf"
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

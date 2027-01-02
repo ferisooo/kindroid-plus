@@ -12,9 +12,9 @@ chat background (the selfie slideshow).
   over), `Slides.kt` (the 🖼 button and "Kindroid+ 💕" pop-up; the page
   bridge; the hidden gallery pass), `Lock.kt` (app lock), `MyPictures.kt`
   (own pictures), `Ai.kt` and `NewKin.kt` (✨ New Kin: a backstory written with
-  the owner's own AI key), `Look.kt` (the 3D look of the app's screens),
-  `assets/slides.js` (everything on the page) and `assets/look3d.js` (the
-  page's 3D look).
+  the owner's own AI key), `Look.kt` (the themes, and the app's screens in them),
+  `assets/slides.js` (everything on the page) and `assets/look.js` (the
+  page in the theme's look).
 - Kindroid's real site is **kindroid.ai** (the owner said kindroid.com; both
   are kept in the app). Login is by email code; "Sign in with Google" is
   blocked by Google inside apps.
@@ -211,50 +211,54 @@ at 50% 30% as before. The bands get `addFill`: a 40 px wide canvas with the vide
 `contain`; `clearLayer` takes it out. Photos still fill the screen. Tested in headless Chromium
 (400x800 with a 320x480 video: contain + fill; 400x420: cover, fill hidden).
 
-## ✨ The 3D look (Jan 2027, "3D look" switch in the 🖼 pop-up, on by default)
+## 🎨 The themes (Jan 2027, "Theme" row in the 🖼 pop-up, pink by default)
 
-The owner asked for the app, its text and the messages in 3D, "no svg, shapes or
-vexes [vectors], only high quality assets". So everything in it is a rendered picture:
-Blender (Cycles) makes them with the scripts in `tools/3d`. Prefs "slides", `look3d`;
-off = exactly the flat look from before (every place asks `look.on` first).
-- **Letters** (`res/font/kp_{white,pink,grey,mint,dark}.ttf`; dark is for
-  Kindroid's light pages: logging in, its light theme): fonts whose letters are
-  pictures (CBDT, like colour emoji; sizes 60 and 116 px, no outlines), so text stays
-  text (wraps, copies, React untouched). Latin only (Nunito ExtraBold + ▾ ✓ ⌫); other
-  scripts fall back to the phone's font. The colour is the font's; `color` only counts
-  for **see-through**: Kindroid's and Android's greys are see-through white and made the
-  letters murky, so `-webkit-text-fill-color` (page) and `Look.ink` (app) set a full one.
-  One weight is declared for 100-900, or the phone fattens the pictures for bold.
-- **Emoji** (`assets/3d/emoji-{things,people,flags}.ttf`): Microsoft's Fluent Emoji 3D,
-  split by `unicode-range`. A few are in the white and grey letters too, for the app's
-  own screens (`tools/3d/fonts.py … <emoji folder> <codes>`); pink and mint have none.
-- **Page** (`look3d.js`, run by `Slides.inject` after slides.js, not in the hidden
-  gallery page): only adds styles `kp-3d` / `kp-3d-icons` and marks `data-kp3` (buttons:
-  pill-N by height, card-R / well-R by corner), `data-kp3w` (words: white, grey, or deep = the dark
-  letters, when what's under them is light; light / dark for ones with a colour of their own,
-  which get a raised edge instead),
-  `data-kp3i` (icons). Boxes are `border-image`s of light and shade only
-  (`assets/3d/{bubble,card,pill,well}.webp`), so they go over any colour and any "Boxes"
-  choice. Kindroid's line icons are drawn once on a canvas, puffed up, lit with the
-  rendered pearl (`light.webp`) and shown as the svg's background (data: or blob:,
-  whichever the page allows; the lines stay until the picture is there). Looks the page
-  over at most once a second, when something changed. Off takes every mark away.
-  The app serves the files at `/__kindroidplus/3d/<name>` (`Look.serve`).
-- **App** (`Look.kt`): 9-patches and pictures in `drawable-xxxhdpi`, themes `Kp3dDialog` /
-  `Kp3dPopup`; build pop-ups with `look.dialog(activity)….show().let(look::dress)`,
-  drop-downs with `look.popup`, notes with `look.toast`. New text: `look.ink(view, ink)`.
-  The app icon is rendered too (`ic_launcher_{bg,fg,mono}.webp`).
-- **Making the pictures again** (not part of the build): `pip install bpy fonttools
-  skia-pathops pillow numpy scipy imagequant`; `surfaces.py` → `cut.py`, `letters.py` →
-  `fonts.py` (each says how at the top). Inputs from npm: `@fontsource/nunito` (latin 800,
-  as .ttf) and `@lobehub/fluent-emoji-3d`. Licenses: `assets/3d/LICENSES.txt`.
-- The APK went from under 1 MB to 26 MB (the emoji are 16 MB of it, each colour of letters 1.7 MB).
-- Tested on a pretend chat in headless Chromium (all four "Boxes" choices, sheets, the
-  ⭐ screen, the New Kin pill, pictures in the page forbidden, switched off while open;
-  about 8 ms a look with 600 messages at a quarter of the speed) and the app's real
-  screens drawn with Robolectric (Android 8, 13, 16; not in the project). The front
-  page and login page of the real kindroid.ai were checked too (no login; its rules allow
-  data: pictures). Not in a real chat or on a phone.
+The owner's asks: "make this project 2D non flat but also non 3D. no svg, shapes or vexes
+[vectors]. only high quality assets you can find online not coding your own assets", "no
+realistic assets!", and warm themes from red, yellow, blue, pink, green, orange and rainbow.
+So: ready-made, hand-drawn raster art (soft, layered, glossy), recoloured per theme, nothing
+drawn or rendered by us and no photos. It replaced the Blender 3D look (builds 33-34; in git
+history before this). Prefs "slides", `theme` (a key of `Look.Theme`, or `plain` = exactly the
+flat look from before; someone who had switched `look3d` off gets plain). Every place asks
+`look.on` first.
+- **Art** (`assets/art/<theme>/*.webp`, shared by app and page, 4 pixels to a dp): made by
+  `tools/art/make.py` from CC0 packs on OpenGameArt: pzUH's "Free Game GUI" (windows, ribbon,
+  buttons, ticks, white signs) and "Casual Game Button Pack" (pills, discs, message boxes),
+  DeadKir's "Cartoon backgrounds" (the forest). It cuts them, recolours in OKLab, calms the
+  shine and darkens boxes until their words stand out (`readable`). Boxes are 9-slice: the cut
+  sizes are in three places that must agree (make.py's `nine`, `Look.CUTS`, look.js's `CUTS`).
+  `art/icons` are Noto emoji pictures by code, `art/signs` the kit's white signs (`-dark`: brown,
+  for light pages), `art/fonts` Fredoka (titles, buttons), Nunito 600 / 800 and Noto Color Emoji
+  (10.7 MB, most of the APK's 14 MB; one file, so joined emoji work). Credits and licenses:
+  `assets/art/LICENSES.txt`. opengameart.org can't be reached from the sandbox; Hugging Face's
+  `nyuuzyou/OpenGameArt-CC0` dataset has the packs.
+- **Colours**: defined once, in `Look.Theme` (the page gets them through `settings().look`);
+  make.py has its own main / deep / paper / night, and the same `me` / `kin` words.
+  Pink and rainbow keep the owner's mint words and pink Kin words in see-through boxes.
+- **App** (`Look.kt`): own drawables `Slab` (9-slice), `Single`, `Panel`, `Forest` (sky and trees
+  drift apart a little; still when the phone's animations are off), `Heart` (loading). Pop-ups:
+  `look.dialog(activity)….show().let(look::dress)` (title on a ribbon that sticks out over the
+  window, lists dressed through a wrapped adapter so their height is right), drop-downs
+  `look.popup` with lines through `look.line` (their window has to be a resource:
+  `drawable-xxxhdpi/menu_<theme>.9.png`, styles `ArtPopup.*`), notes `look.toast`. New text:
+  `look.ink(view, ink)`. Things always on screen dress again through `look.changed`.
+- **Page** (`look.js`, run by `Slides.inject` after slides.js, not in the hidden gallery page):
+  one style `kp-look` (fonts and colours by overriding Kindroid's own `--v2-…` values on <html>,
+  the forest at night as `--v2-page-gradient`, message boxes as `border-image`s, solid / -55 / -25
+  by the "Boxes" choice, none for Invisible) and marks `data-kpl` (buttons: pill / card-<kind>-R,
+  typing boxes: well-<kind>-R; kind: main = Kindroid's main colour, night, paper = light) and
+  `data-kpl-icon`. Buttons in a colour of their own (a red Delete) are left alone. Kindroid's line
+  icons are known by a hash of their shapes (`ICONS`, from its public code) and get a Noto picture
+  or a sign; ones not in the table stay lines, hearts and stars only change once filled in. Looks
+  the page over at most once a second, when something changed. Plain takes everything off again.
+  The app serves the files at `/__kindroidplus/art/<folder>/<name>` (`Look.serve`).
+- **The app's icon**: Noto's sparkling heart on the pink forest (made by make.py `shared`).
+- Tested: pretend chat and sheet pages with Kindroid's real CSS in headless Chromium (every
+  theme, all "Boxes" choices, dark and light, ⭐ screen, New Kin pill, pictures forbidden, theme
+  changed and plain while open: the page's HTML is back exactly as it was; 2 ms of work a second
+  with 600 messages at a quarter of the speed), the real kindroid.ai front and login pages (no
+  login), and the app's screens drawn with Robolectric (Android 8, 14, 16; not in the project).
+  Not in a real chat or on a phone.
 
 ## 🔒 App lock (`Lock.kt`)
 
@@ -414,7 +418,8 @@ growing); seeking uses the slider's own size. Always on.
   Google's command line tools, `platforms;android-36` and `build-tools;35.0.0`,
   then `ANDROID_HOME=… ./gradlew assembleRelease` works (under a minute). The app's
   screens can be drawn without a phone with Robolectric 4.16 (NATIVE graphics, in a copy
-  outside the project; use 640dpi, it doesn't scale 9-patches). Without the SDK, to
+  outside the project; `android.useAndroidX=true` in that copy, and when Maven Central answers 429,
+  `robolectric.dependency.repo.url` = Google's mirror maven-central.storage-download.googleapis.com/maven2). Without the SDK, to
   check the Kotlin compiles: Kotlin 2.2.20's `kotlinc` (JetBrains' GitHub releases) and
   `org.robolectric:android-all` 16-robolectric-* from Maven Central, then
   `kotlinc -jvm-target 17 -Xnullability-annotations=@android.annotation:ignore -cp android-all.jar -d out app/src/main/java/**/*.kt`.

@@ -38,12 +38,12 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var web: WebView
     private lateinit var loading: ProgressBar
-    private lateinit var offline: TextView
+    private lateinit var offline: FrameLayout
 
     /** Covers the empty page while Kindroid starts up, so it doesn't look stuck. */
     private lateinit var starting: View
 
-    /** The 3D look (rendered pictures and letters), for the app's screens and the page. */
+    /** The themes (hand-drawn art), for the app's screens and the page. */
     private lateinit var look: Look
 
     /** The selfie slideshow behind the chat, and its 🖼 button. */
@@ -84,25 +84,13 @@ class MainActivity : Activity() {
         // A thin line at the top while a page loads.
         loading = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
-            progressTintList = ColorStateList.valueOf(ACCENT)
             progressBackgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
-            look.line(this)
             visibility = View.GONE
         }
-        root.addView(loading, FrameLayout.LayoutParams(MATCH, dp(if (look.on) 8 else 3), Gravity.TOP))
+        root.addView(loading, FrameLayout.LayoutParams(MATCH, dp(3), Gravity.TOP))
 
         // Shown when Kindroid can't be reached. A tap tries again.
-        offline = TextView(this).apply {
-            text = "Can't reach Kindroid.\nCheck your internet, then tap to try again."
-            textSize = 17f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setBackgroundColor(BACKGROUND)
-            setPadding(dp(32), 0, dp(32), 0)
-            if (look.on) {
-                background = look.backdrop()
-                look.ink(this)
-            }
+        offline = FrameLayout(this).apply {
             visibility = View.GONE
             setOnClickListener {
                 visibility = View.GONE
@@ -110,8 +98,10 @@ class MainActivity : Activity() {
             }
         }
         root.addView(offline, FrameLayout.LayoutParams(MATCH, MATCH))
+        dressUp()
+        look.changed += ::dressUp
 
-        // A beating heart (or a pink spinner, without the 3D look) in the middle while Kindroid starts up.
+        // A beating heart (or a pink spinner, with the plain look) in the middle while Kindroid starts up.
         starting = FrameLayout(this).apply {
             setBackgroundColor(BACKGROUND)
             if (look.on) background = look.backdrop()
@@ -140,6 +130,29 @@ class MainActivity : Activity() {
         it.webViewClient = MainClient()
         it.webChromeClient = MainChrome()
         slides.attach(it)
+    }
+
+    /** The loading line and the "no internet" note, in the theme's look or the plain one (again when it changes). */
+    private fun dressUp() {
+        loading.progressTintList = ColorStateList.valueOf(ACCENT)
+        if (look.on) look.loading(loading)
+        else loading.progressDrawable = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).progressDrawable
+        loading.layoutParams = loading.layoutParams.apply { height = dp(if (look.on) 7 else 3) }
+        offline.setBackgroundColor(BACKGROUND)
+        if (look.on) offline.background = look.backdrop()
+        offline.removeAllViews()
+        offline.addView(TextView(this).apply {
+            text = "Can't reach Kindroid.\nCheck your internet, then tap to try again."
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(dp(32), 0, dp(32), 0)
+            if (look.on) {
+                background = look.panel()
+                setPadding(dp(34), dp(30), dp(34), dp(36))
+                look.ink(this)
+            }
+        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { setMargins(dp(12), 0, dp(12), 0) })
     }
 
     private fun hideStarting() {
@@ -237,7 +250,7 @@ class MainActivity : Activity() {
             return true
         }
 
-        // My pictures and the 3D look's pictures: the app answers /__kindroidplus/… itself.
+        // My pictures and the themes' art: the app answers /__kindroidplus/… itself.
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url
             if (url.scheme != "https" || !isKindroid(url.host)) return null

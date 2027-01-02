@@ -1103,7 +1103,7 @@
     }
     items.forEach(function (it) {
       var cell = document.createElement('div');
-      cell.setAttribute('data-kp-cell', '1');  // (look3d.js dresses these up)
+      cell.setAttribute('data-kp-cell', '1');  // (look.js dresses these up)
       cell.style.cssText = 'position:relative;aspect-ratio:3/4;background:#222;border-radius:6px;overflow:hidden;';
       var img = document.createElement('img');
       img.loading = 'lazy';
@@ -1113,6 +1113,7 @@
       if (it.kind === 'video' || it.mine) {
         var tag = document.createElement('div');
         tag.textContent = it.kind === 'video' ? '▶' : '📱';
+        tag.setAttribute('data-kp-tag', '1');
         tag.style.cssText = 'position:absolute;left:6px;bottom:6px;font-size:14px;text-shadow:0 1px 3px #000;';
         cell.appendChild(tag);
       }
@@ -1153,6 +1154,7 @@
         var on = !!(wall && wall.key === b.getAttribute('data-key'));
         b.style.background = on ? '#ff6fa5' : 'rgba(20,12,18,.6)';
         b.style.opacity = on ? '1' : '.8';
+        b.setAttribute('data-kp-on', on ? '1' : '0');
       });
     };
     paintPins();

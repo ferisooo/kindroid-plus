@@ -292,15 +292,21 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(24), dp(24), dp(24), dp(24))
         }
-        if (look.on) column.addView(ImageView(activity).apply { setImageResource(R.drawable.kp_heart) },
-            LinearLayout.LayoutParams(dp(92), dp(84)).apply { bottomMargin = dp(8) })
-        column.addView(text(title, 24f, Color.WHITE))
-        val line = text(hint, 15f, Color.argb(0xCC, 0xFF, 0xFF, 0xFF)).apply { setPadding(0, dp(10), 0, dp(18)) }
+        if (look.on) {
+            // A light window in the forest, with a heart on top and the title on its ribbon.
+            column.background = look.panel(HEART + Look.RIBBON_OVER)
+            column.setPadding(dp(22), 0, dp(22), dp(20))
+            column.addView(ImageView(activity).apply { setImageDrawable(look.beat()) }, LinearLayout.LayoutParams(dp(HEART), dp(HEART)))
+            column.addView(look.ribbon(activity, title))
+        } else {
+            column.addView(text(title, 24f, Color.WHITE))
+        }
+        val line = text(hint, 15f, Color.argb(0xCC, 0xFF, 0xFF, 0xFF)).apply { setPadding(0, dp(if (look.on) 4 else 10), 0, dp(if (look.on) 8 else 18)) }
         column.addView(line)
         val say: (String) -> Unit = { line.text = it }
         when (k) {
             Kind.PIN -> pinPad(column, if (setup) 0 else prefs.getInt(LENGTH, 0)) { entered(it, say) }
-            Kind.PATTERN -> column.addView(PatternView(activity, look) { entered(it, say) }, LinearLayout.LayoutParams(dp(280), dp(280)))
+            Kind.PATTERN -> column.addView(PatternView(activity, look) { entered(it, say) }, (if (look.on) 264 else 280).let { LinearLayout.LayoutParams(dp(it), dp(it)) })
             Kind.PASSWORD -> passwordBox(column) { entered(it, say) }
         }
         val bottom = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
@@ -333,7 +339,7 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
         fun show() {
             dots.text = when {
                 typed.isEmpty() -> " "
-                look.on -> pearls(typed.length)
+                look.on -> beads(typed.length)
                 else -> "●".repeat(typed.length).toList().joinToString(" ")
             }
         }
@@ -348,11 +354,13 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
                     textSize = 26f
                     gravity = Gravity.CENTER
                     setTextColor(Color.WHITE)
-                    background = if (look.on) look.disc() else GradientDrawable().apply {
+                    background = if (look.on) look.disc(paper = key[0].isDigit().not()) else GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
                         setColor(Color.argb(0x22, 0xFF, 0xFF, 0xFF))
                     }
-                    look.ink(this)
+                    look.ink(this, if (key[0].isDigit()) Look.Ink.BRIGHT else Look.Ink.WORDS, title = true)
+                    // (The round button's shadow is under it, so its middle is a little higher.)
+                    if (look.on) setPadding(0, 0, 0, dp(4))
                     setOnClickListener {
                         when (key) {
                             "⌫" -> if (typed.isNotEmpty()) typed.setLength(typed.length - 1)
@@ -366,19 +374,20 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
                             show()
                         }
                     }
-                }, if (look.on) LinearLayout.LayoutParams(dp(88), dp(88)).apply { setMargins(dp(3), dp(0), dp(3), dp(0)) }
+                }, if (look.on) LinearLayout.LayoutParams(dp(74), dp(76)).apply { setMargins(dp(7), dp(2), dp(7), dp(2)) }
                 else LinearLayout.LayoutParams(dp(72), dp(72)).apply { setMargins(dp(10), dp(8), dp(10), dp(8)) })
             }
             column.addView(line)
         }
     }
 
-    /** [n] pink pearls in a row: how many numbers are typed. */
-    private fun pearls(n: Int): CharSequence = SpannableStringBuilder().apply {
+    /** [n] little round buttons in a row: how many numbers are typed. */
+    private fun beads(n: Int): CharSequence = SpannableStringBuilder().apply {
         repeat(n) {
+            if (it > 0) append(" ")
             append("●")
-            val pearl = look.picture(R.drawable.kp_pearl_on).apply { setBounds(0, 0, dp(24), dp(24)) }
-            setSpan(ImageSpan(pearl, ImageSpan.ALIGN_BOTTOM), length - 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val bead = look.dot(lit = true).apply { setBounds(0, 0, dp(18), dp(19)) }
+            setSpan(ImageSpan(bead, ImageSpan.ALIGN_BOTTOM), length - 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 
@@ -392,8 +401,6 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
             hint = "Password"
             setSingleLine()
             look.field(this)
-            // (Android shows typed passwords as its own dots; the 3D letters have none.)
-            if (look.on) typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
         val send = {
             val t = box.text.toString()
@@ -409,10 +416,10 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
         column.addView(link("Open") { send() }.apply {
             if (look.on) {
                 background = look.button(main = true)
-                look.ink(this)
+                look.ink(this, Look.Ink.BRIGHT, title = true)
                 setPadding(dp(34), dp(10), dp(34), dp(14))
             }
-        })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (look.on) topMargin = dp(12) })
         box.post {
             box.requestFocus()
             (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(box, 0)
@@ -433,14 +440,14 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
             alpha = 0xCC
         }
 
-        // The 3D look's pearls, and the rod that joins them (null: flat dots and lines).
-        private val pearl = if (look.on) look.picture(R.drawable.kp_pearl) else null
-        private val pearlOn = if (look.on) look.picture(R.drawable.kp_pearl_on) else null
-        private val rod = if (look.on) BitmapFactory.decodeResource(resources, R.drawable.kp_rod) else null
+        // The theme's round buttons, and the band that joins them (null: plain dots and lines).
+        private val bead = if (look.on) look.dot(lit = false) else null
+        private val beadOn = if (look.on) look.dot(lit = true) else null
+        private val band = if (look.on) look.band() else null
         private val smooth = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
         private fun line(canvas: Canvas, ax: Float, ay: Float, bx: Float, by: Float) {
-            val r = rod ?: return canvas.drawLine(ax, ay, bx, by, path)
+            val r = band ?: return canvas.drawLine(ax, ay, bx, by, path)
             val half = resources.displayMetrics.density * 6
             canvas.save()
             canvas.translate(ax, ay)
@@ -450,7 +457,7 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
         }
 
         private fun ball(canvas: Canvas, x: Float, y: Float, half: Float, lit: Boolean) {
-            val p = (if (lit) pearlOn else pearl) ?: return
+            val p = (if (lit) beadOn else bead) ?: return
             p.setBounds((x - half).toInt(), (y - half).toInt(), (x + half).toInt(), (y + half).toInt())
             p.draw(canvas)
         }
@@ -474,7 +481,7 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
             }
             for (i in 0 until 9) {
                 val (x, y) = center(i)
-                if (pearl != null) ball(canvas, x, y, r * if (i in picked) 0.26f else 0.19f, i in picked)
+                if (bead != null) ball(canvas, x, y, r * if (i in picked) 0.26f else 0.19f, i in picked)
                 else canvas.drawCircle(x, y, r * if (i in picked) 0.14f else 0.09f, if (i in picked) on else dot)
             }
         }
@@ -529,7 +536,7 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
         textSize = 16f
         setTextColor(ACCENT)
         setPadding(dp(18), dp(18), dp(18), dp(10))
-        look.ink(this, Look.Ink.PINK)
+        look.ink(this, Look.Ink.ACCENT)
         setOnClickListener { onTap() }
     }
 
@@ -540,6 +547,9 @@ class Lock(private val activity: Activity, private val root: FrameLayout, privat
     private fun dp(value: Int): Int = (value * activity.resources.displayMetrics.density).toInt()
 
     companion object {
+        /** The heart on top of the lock's window, in dp. */
+        private const val HEART = 76
+
         private const val KIND = "kind"
         private const val SALT = "salt"
         private const val HASH = "hash"

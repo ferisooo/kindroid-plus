@@ -94,7 +94,7 @@ class NewKin(private val activity: Activity, private val look: Look, private val
         }
         val which = pill("") { v ->
             look.popup(activity, v).apply {
-                Ai.Provider.entries.forEachIndexed { i, p -> menu.add(0, i, i, p.label) }
+                Ai.Provider.entries.forEachIndexed { i, p -> menu.add(0, i, i, look.line(p.label)) }
                 setOnMenuItemClickListener { item ->
                     picked = Ai.Provider.entries[item.itemId]
                     (v as TextView).text = "${picked.label} ▾"
@@ -300,7 +300,7 @@ class NewKin(private val activity: Activity, private val look: Look, private val
                     val n = s?.length ?: 0
                     count.text = if (box != null) "$n/$limit" else "$n characters · the box holds $LIMIT ($LIMIT_SUBSCRIBER with a subscription)"
                     count.setTextColor(if (n > limit) Color.rgb(0xFF, 0x80, 0x80) else Color.LTGRAY)
-                    look.ink(count, if (n > limit) Look.Ink.PINK else Look.Ink.GREY)
+                    look.ink(count, if (n > limit) Look.Ink.ACCENT else Look.Ink.QUIET)
                 }
             })
             story.setText(text)
@@ -387,21 +387,22 @@ class NewKin(private val activity: Activity, private val look: Look, private val
 
     private fun column() = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(22), dp(6), dp(22), dp(4))
+        val side = dp(if (look.on) 8 else 22)
+        setPadding(side, dp(6), side, dp(4))
     }
 
     private fun heading(words: String) = TextView(activity).apply {
         text = words
         textSize = 14f
         setTextColor(Color.rgb(0xFF, 0x6F, 0xA5))
-        look.ink(this, Look.Ink.PINK)
+        look.ink(this, Look.Ink.ACCENT)
         setPadding(0, dp(14), 0, dp(2))
     }
 
     private fun small(words: String) = TextView(activity).apply {
         text = words
         textSize = 13f
-        if (look.on) look.ink(this, Look.Ink.GREY) else alpha = 0.8f
+        if (look.on) look.ink(this, Look.Ink.QUIET) else alpha = 0.8f
         setPadding(0, dp(8), 0, 0)
     }
 

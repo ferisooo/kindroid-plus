@@ -6,31 +6,43 @@
         <item name="android:navigationBarColor">@color/background</item>
     </style>
 
-    <!-- The 3D look's pop-ups (Look.kt): a rendered panel behind them, rendered ticks in their lists. -->
-    <style name="Kp3dDialog" parent="android:Theme.Material.Dialog.Alert">
-        <item name="android:windowBackground">@drawable/kp_panel</item>
-        <item name="android:colorAccent">#FFFF6FA5</item>
-        <item name="android:fontFamily">@font/kp_white</item>
-        <item name="android:listChoiceIndicatorMultiple">@drawable/kp_check</item>
-        <item name="android:listChoiceIndicatorSingle">@drawable/kp_radio</item>
-    </style>
+    <!-- The themes' pop-ups. Look.kt puts the window's art behind them and dresses up what's in them. -->
+    <style name="ArtDialog" parent="android:Theme.Material.Light.Dialog.Alert" />
 
-    <!-- …and its drop-downs. -->
-    <style name="Kp3dPopup" parent="android:Theme.Material.NoActionBar">
-        <item name="android:popupMenuStyle">@style/Kp3dPopupMenu</item>
-        <item name="android:textAppearanceLargePopupMenu">@style/Kp3dPopupWords</item>
-        <item name="android:dropDownListViewStyle">@style/Kp3dPopupList</item>
-        <item name="android:fontFamily">@font/kp_white</item>
+    <!-- …and their drop-downs (the pictures are made by tools/art/make.py). -->
+    <style name="ArtPopup" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:popupMenuStyle">@style/ArtMenu</item>
+        <item name="android:textAppearanceLargePopupMenu">@style/ArtMenuWords</item>
+        <item name="android:dropDownListViewStyle">@style/ArtMenuList</item>
     </style>
-    <style name="Kp3dPopupMenu" parent="android:Widget.Material.PopupMenu">
-        <item name="android:popupBackground">@drawable/kp_menu</item>
-        <item name="android:popupElevation">0dp</item>
-    </style>
-    <style name="Kp3dPopupList" parent="android:Widget.Material.ListView.DropDown">
+    <style name="ArtMenuList" parent="android:Widget.Material.Light.ListView.DropDown">
         <item name="android:divider">@null</item>
     </style>
-    <style name="Kp3dPopupWords" parent="android:TextAppearance.Material.Widget.PopupMenu.Large">
-        <item name="android:fontFamily">@font/kp_white</item>
+    <style name="ArtMenuWords" parent="android:TextAppearance.Material.Widget.PopupMenu.Large">
         <item name="android:textSize">15sp</item>
     </style>
+    <style name="ArtMenu" parent="android:Widget.Material.Light.PopupMenu">
+        <item name="android:popupElevation">0dp</item>
+    </style>
+
+    <style name="ArtPopup.Red"><item name="android:popupMenuStyle">@style/ArtMenu.Red</item></style>
+    <style name="ArtMenu.Red"><item name="android:popupBackground">@drawable/menu_red</item></style>
+
+    <style name="ArtPopup.Orange"><item name="android:popupMenuStyle">@style/ArtMenu.Orange</item></style>
+    <style name="ArtMenu.Orange"><item name="android:popupBackground">@drawable/menu_orange</item></style>
+
+    <style name="ArtPopup.Yellow"><item name="android:popupMenuStyle">@style/ArtMenu.Yellow</item></style>
+    <style name="ArtMenu.Yellow"><item name="android:popupBackground">@drawable/menu_yellow</item></style>
+
+    <style name="ArtPopup.Green"><item name="android:popupMenuStyle">@style/ArtMenu.Green</item></style>
+    <style name="ArtMenu.Green"><item name="android:popupBackground">@drawable/menu_green</item></style>
+
+    <style name="ArtPopup.Blue"><item name="android:popupMenuStyle">@style/ArtMenu.Blue</item></style>
+    <style name="ArtMenu.Blue"><item name="android:popupBackground">@drawable/menu_blue</item></style>
+
+    <style name="ArtPopup.Pink"><item name="android:popupMenuStyle">@style/ArtMenu.Pink</item></style>
+    <style name="ArtMenu.Pink"><item name="android:popupBackground">@drawable/menu_pink</item></style>
+
+    <style name="ArtPopup.Rainbow"><item name="android:popupMenuStyle">@style/ArtMenu.Rainbow</item></style>
+    <style name="ArtMenu.Rainbow"><item name="android:popupBackground">@drawable/menu_rainbow</item></style>
 </resources>
